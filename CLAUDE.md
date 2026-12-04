@@ -287,6 +287,26 @@ quiere armar.
   pedido, cada renglón con su categoría (`lineasTodas`). Modificar trae
   todas las categorías del pedido (`editandoPedido`); la tarjeta dice
   "Cocina + Limpieza…". La fecha es la de la pantalla de categorías.
+- **PENDIENTES (anotados por Ignacio el 04/12/2026, para hacer más
+  adelante; no empezar sin que él lo pida):**
+  1. **Maestro con más de un proveedor** en algunos productos. A definir
+     cómo: repetir el renglón cambiando solo el proveedor, o varios
+     proveedores en el mismo renglón (ej. columnas Proveedor 2, 3). En los
+     pedidos habría que volver a dejar elegir el proveedor.
+  2. **Productos duplicados** escritos distinto (ej. "Tonica 1,5 lt" y
+     "Tonica 1500cc"): unificarlos para que no haya listas largas con
+     repetidos (Maestro y catálogos; ojo con los nombres de los catálogos,
+     que tienen que seguir siendo los de Cuccina, y con los Conteos ya
+     cargados).
+  3. **Agregar un proveedor a un producto desde el celular** (Config),
+     para que un encargado que pide, por ejemplo, un Fernet a un proveedor
+     que no está en el Maestro lo pueda cargar él (escribiría en el
+     Maestro; definir quién puede).
+  4. **Orden alfabético dentro de cada categoría** (ej. todo Barra en
+     orden alfabético). A confirmar si son las familias, los productos o
+     los dos, y si es en los pedidos, en el stock o en ambos (hoy: familias
+     en el orden del Catálogo y productos alfabéticos dentro de cada
+     familia en los pedidos; en el stock, el orden del Catálogo).
 - **Velocidad (17/10/2026, pedido de Ignacio):**
   - Planilla central: memoria rápida de Google (CacheService) para
     Personas y Bares (10 min) y los precios de cada bar (6 h, clave con la
