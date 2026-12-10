@@ -233,6 +233,7 @@
   .noaccess { padding: 40px 24px; text-align: center; color: var(--ink-soft); line-height: 1.5; }
   .choice.prov { padding: 15px 16px; font-size: 17px; }
   .q-name .pv { display: block; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .q-name .pv-mas { margin-left: 8px; font-size: 12px; font-family: inherit; color: var(--wine-dark); background: none; border: 1px dashed var(--line); border-radius: 6px; padding: 1px 6px; cursor: pointer; }
   .q-name .pv select { font-size: 13px; font-family: inherit; color: var(--wine-dark); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 2px 4px; max-width: 100%; }
   .choice .pd-badge { font-size: 13px; font-weight: 700; color: var(--wine-dark); background: var(--wine-bg); padding: 5px 10px; border-radius: 20px; white-space: nowrap; }
   .pd-total { background: var(--gold-bg); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -532,6 +533,20 @@
     </div>
   </div>
 
+  <!-- Agregar un proveedor a un producto (queda en el Maestro) -->
+  <div class="modal-overlay" id="provOverlay">
+    <div class="modal-sheet">
+      <h2 style="margin-bottom:6px;">Agregar proveedor</h2>
+      <div class="crumb" id="pvTitulo"></div>
+      <div class="help-text">Elegilo de la lista o escribí uno nuevo. Queda guardado en el Maestro para todos los bares.</div>
+      <input type="search" id="pvBuscar" placeholder="Nombre del proveedor…" autocomplete="off" style="width:100%; padding:12px 13px; border-radius:10px; border:1px solid var(--line); font-size:16px; background:var(--bg); margin-bottom:10px; font-family:inherit;">
+      <div class="cfg-list" id="pvLista"></div>
+      <div class="modal-actions">
+        <button class="btn-cancel" id="pvCancelar">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- "Es el mismo que…": elegir el producto del stock -->
   <div class="modal-overlay" id="equivOverlay">
     <div class="modal-sheet">
@@ -563,7 +578,7 @@
 const APP_NAME = "Stock";
 // Versión publicada. Tiene que ser igual a la de stockbares/version.json:
 // si el archivo dice otra, la app se recarga sola con la versión nueva.
-const APP_VERSION = "2026-11-27.3";
+const APP_VERSION = "2026-12-10.1";
 // Quiénes usan la app y qué puede hacer cada uno.
 //   cargar: carga y corrige el stock de un día mientras está abierto.
 //   cerrar: cierra el stock de un día (después nadie lo puede cambiar).
@@ -722,7 +737,7 @@ function getUrl(bar, action) {
   const base = central ? central.url : bar.url;
   const sep = base.includes("?") ? "&" : "?";
   let q = "action=" + action;
-  if (central) q += "&clave=" + encodeURIComponent(central.clave) + (bar ? "&bar=" + encodeURIComponent(bar.nombre) : "");
+  if (central) q += "&clave=" + encodeURIComponent(central.clave) + (bar ? "&bar=" + encodeURIComponent(bar.nombre) : "") + (action === "get_all" ? "&mae=1" : "");
   return base + sep + q;
 }
 
@@ -748,19 +763,35 @@ let conteosDesde = "";
 // Para los pedidos: bebidas que el bar compró y no están en el catálogo
 // ({ nombre, unidad, contenido, costo, proveedores, porProveedor }).
 let comprasPedido = [];
+// Los productos de los pedidos (diciembre 2026): los de la hoja Maestro de la
+// central, iguales para todos los bares ({ nombre, categoria, familia, unidad,
+// codigo, proveedores }). null = la planilla todavía no los manda (código viejo).
+let maestro = null;
+
+// El Catálogo puede tener un producto repetido (por ejemplo, una vez como Top
+// 10 y otra no): se usa una sola vez; si alguno era Top 10, queda Top 10.
+function sinRepetidos(list) {
+  const out = [], donde = new Map();
+  list.forEach(p => {
+    const k = norm(p.nombre);
+    if (!donde.has(k)) { donde.set(k, out.length); out.push(p); return; }
+    if (p.grupo === "Top 10") out[donde.get(k)] = Object.assign({}, out[donde.get(k)], { grupo: "Top 10" });
+  });
+  return out;
+}
 
 function cacheKey(barName) { return KEY_PREFIX + "bar_" + slug(barName) + "_cache_v2"; }
 function syncKey(barName) { return KEY_PREFIX + "bar_" + slug(barName) + "_ultima_sync"; }
 
 function loadLocalCache() {
   conteos = []; productos = []; UNITS = [...DEFAULT_UNITS]; CANTS = [...DEFAULT_CANTS]; planillaUrl = ""; cierres = [];
-  pedidos = []; precios = {}; comprasNuevas = []; conteosDesde = ""; comprasPedido = []; cacheGuardado = "";
+  pedidos = []; precios = {}; comprasNuevas = []; conteosDesde = ""; comprasPedido = []; maestro = null; cacheGuardado = "";
   if (!curBarName) return;
   const c = lsJson(cacheKey(curBarName), null);
   if (!c) return;
   if (typeof c.desde === "string") conteosDesde = c.desde;
   if (Array.isArray(c.conteos)) conteos = normData(c.conteos);
-  if (Array.isArray(c.productos)) productos = normData(c.productos);
+  if (Array.isArray(c.productos)) productos = sinRepetidos(normData(c.productos));
   if (Array.isArray(c.unidades) && c.unidades.length) UNITS = c.unidades;
   if (Array.isArray(c.cantidades) && c.cantidades.length) CANTS = c.cantidades;
   if (typeof c.planilla === "string") planillaUrl = c.planilla;
@@ -769,6 +800,7 @@ function loadLocalCache() {
   if (c.precios && typeof c.precios === "object") precios = c.precios;
   if (Array.isArray(c.compras_nuevas)) comprasNuevas = c.compras_nuevas;
   if (Array.isArray(c.compras_pedido)) comprasPedido = c.compras_pedido;
+  if (Array.isArray(c.maestro)) maestro = c.maestro;
   cacheGuardado = estadoJson();
 }
 
@@ -777,7 +809,7 @@ function loadLocalCache() {
 let cacheGuardado = "";
 function estadoJson() {
   return JSON.stringify({ conteos, productos, unidades: UNITS, cantidades: CANTS, planilla: planillaUrl, cierres,
-    pedidos, precios, compras_nuevas: comprasNuevas, desde: conteosDesde, compras_pedido: comprasPedido });
+    pedidos, precios, compras_nuevas: comprasNuevas, desde: conteosDesde, compras_pedido: comprasPedido, maestro });
 }
 function saveLocalCache() {
   if (!curBarName) return false;
@@ -848,6 +880,11 @@ function isApplied(op, data) {
       return hay.length === p.items.length && p.items.every(it => hay.some(x => sameId(x.id, it.id) && Number(x.cantidad) === Number(it.cantidad)));
     }
     case "equiv_set": return !(data.compras_nuevas || []).some(x => norm(x.nombre) === norm(p.compra));
+    case "maestro_prov": {
+      if (!Array.isArray(data.maestro)) return false;
+      const x = data.maestro.find(m => norm(m.nombre) === norm(p.producto));
+      return !x || (x.proveedores || []).some(v => norm(v) === norm(p.proveedor)) || (x.proveedores || []).length >= PROVS_MAX;
+    }
   }
   return false;
 }
@@ -904,6 +941,10 @@ function applyOp(op) {
       break;
     case "pedido_add":
       p.items.forEach(it => { if (!pedidos.some(x => sameId(x.id, it.id))) pedidos = pedidos.concat([it]); });
+      break;
+    case "maestro_prov":
+      if (maestro) maestro = maestro.map(m => norm(m.nombre) !== norm(p.producto) || (m.proveedores || []).some(v => norm(v) === norm(p.proveedor)) ||
+        (m.proveedores || []).length >= PROVS_MAX ? m : Object.assign({}, m, { proveedores: (m.proveedores || []).concat([p.proveedor]) }));
       break;
   }
 }
@@ -1049,7 +1090,7 @@ async function fetchAllFromSheet_(otraVez) {
     descartarHechos(barName, data);
 
     conteos = normData(data.conteos);
-    productos = normData(data.productos);
+    productos = sinRepetidos(normData(data.productos));
     if (Array.isArray(data.unidades) && data.unidades.length) UNITS = data.unidades;
     if (Array.isArray(data.cantidades) && data.cantidades.length) CANTS = data.cantidades;
     if (typeof data.planilla === "string") planillaUrl = data.planilla;
@@ -1059,6 +1100,7 @@ async function fetchAllFromSheet_(otraVez) {
     comprasNuevas = Array.isArray(data.compras_nuevas) ? data.compras_nuevas : [];
     conteosDesde = typeof data.desde === "string" ? data.desde : "";
     comprasPedido = Array.isArray(data.compras_pedido) ? data.compras_pedido : [];
+    maestro = Array.isArray(data.maestro) ? data.maestro : null;
     applyOutboxLocally();
     const cambio = saveLocalCache();
     syncProblem = "";
@@ -1105,13 +1147,14 @@ async function precargarOtrosBares() {
       // Si mientras tanto se pasó a ese bar, ya lo lee la pantalla.
       if (b.nombre === curBarName || !bars.some(x => x.nombre === b.nombre)) continue;
       descartarHechos(b.nombre, data);
-      lsSet(cacheKey(b.nombre), JSON.stringify({ conteos: normData(data.conteos), productos: normData(data.productos),
+      lsSet(cacheKey(b.nombre), JSON.stringify({ conteos: normData(data.conteos), productos: sinRepetidos(normData(data.productos)),
         unidades: Array.isArray(data.unidades) && data.unidades.length ? data.unidades : [...DEFAULT_UNITS],
         cantidades: Array.isArray(data.cantidades) && data.cantidades.length ? data.cantidades : [...DEFAULT_CANTS],
         planilla: typeof data.planilla === "string" ? data.planilla : "", cierres: Array.isArray(data.cierres) ? data.cierres : [],
         pedidos: Array.isArray(data.pedidos) ? data.pedidos : [], precios: data.precios && typeof data.precios === "object" ? data.precios : {},
         compras_nuevas: Array.isArray(data.compras_nuevas) ? data.compras_nuevas : [], desde: typeof data.desde === "string" ? data.desde : "",
-        compras_pedido: Array.isArray(data.compras_pedido) ? data.compras_pedido : [] }));
+        compras_pedido: Array.isArray(data.compras_pedido) ? data.compras_pedido : [],
+        maestro: Array.isArray(data.maestro) ? data.maestro : null }));
       lsSet(syncKey(b.nombre), String(Date.now()));
     }
   } finally {
@@ -1893,18 +1936,43 @@ function guardarBorrador(cat, b) {
   lsSet(borradorKey(), JSON.stringify(todos));
 }
 
-// En los pedidos están los productos del catálogo y además los de la hoja
-// Maestro que no están en el catálogo de este bar (el stock es solo el
-// catálogo). Cada uno en su familia; sin familia, en «Otros».
+// Hasta cuántos proveedores puede tener un producto en el Maestro.
+const PROVS_MAX = 3;
+// Los productos de los pedidos salen solo de la hoja Maestro, cada uno en su
+// familia (sin familia, en «Otros»). El Catálogo del bar queda para el stock.
+// Si la planilla todavía no manda el Maestro, como antes: el catálogo y lo
+// del Maestro que no está en él.
+let pedMemo = { ref: null, porCat: {}, porNombre: new Map() };
+function memoMaestro() {
+  if (pedMemo.ref !== maestro) {
+    pedMemo = { ref: maestro, porCat: {}, porNombre: new Map() };
+    (maestro || []).forEach(x => {
+      if (!x || !x.nombre || pedMemo.porNombre.has(norm(x.nombre))) return;
+      const cat = normCat(x.categoria || "Barra");
+      const p = { nombre: x.nombre, categoria: cat, unidad: x.unidad || "", contenido: "", codigo: x.codigo || "",
+        familia: String(x.familia || "").trim() || OTROS, proveedores: (x.proveedores || []).filter(Boolean), deCompras: true };
+      pedMemo.porNombre.set(norm(x.nombre), p);
+      (pedMemo.porCat[cat] = pedMemo.porCat[cat] || []).push(p);
+    });
+  }
+  return pedMemo;
+}
 function productosPedido(cat) {
+  if (maestro) return memoMaestro().porCat[cat] || [];
   const l = productosDe(cat);
   const ya = new Set(l.map(p => norm(p.nombre)));
   return l.concat(comprasPedido.filter(x => x && x.nombre && !ya.has(norm(x.nombre)) && normCat(x.categoria || "Barra") === cat)
     .map(x => ({ nombre: x.nombre, categoria: cat, unidad: x.unidad || "", contenido: x.contenido || "", codigo: x.codigo || "",
       familia: String(x.familia || "").trim() || OTROS, deCompras: true })));
 }
-function prodPedido(n) { return prodByName(n) || CATEGORIAS_PEDIDO.flatMap(productosPedido).find(p => p.nombre === n); }
-function infoPrecio(nombre) { return precios[nombre] || comprasPedido.find(x => x && x.nombre === nombre) || null; }
+function prodPedido(n) {
+  if (maestro) return memoMaestro().porNombre.get(norm(n)) || prodByName(n);
+  return prodByName(n) || CATEGORIAS_PEDIDO.flatMap(productosPedido).find(p => p.nombre === n);
+}
+function infoPrecio(nombre) {
+  if (maestro) return memoMaestro().porNombre.get(norm(nombre)) || null;
+  return precios[nombre] || comprasPedido.find(x => x && x.nombre === nombre) || null;
+}
 function proveedoresDeProd(nombre) {
   const x = infoPrecio(nombre);
   const l = x && Array.isArray(x.proveedores) ? x.proveedores.filter(Boolean) : [];
@@ -1925,7 +1993,8 @@ function lineasBorrador(cat) {
   const orden = proveedoresDe(cat);
   Object.keys(b.items).forEach(k => { const v = k.split(SEP)[0]; if (!orden.includes(v)) orden.push(v); });
   orden.forEach(prov => {
-    const nombres = productosPedido(cat).map(p => p.nombre);
+    // Cada producto una sola vez (aunque estuviera repetido en el catálogo).
+    const nombres = [...new Set(productosPedido(cat).map(p => p.nombre))];
     Object.keys(b.items).forEach(k => { const n = k.split(SEP)[1]; if (k.split(SEP)[0] === prov && !nombres.includes(n)) nombres.push(n); });
     nombres.forEach(n => {
       const q = b.items[prov + SEP + n];
@@ -2018,12 +2087,12 @@ function renderPedWizard() {
 // Familias de los pedidos: las del catálogo, en su orden; después las otras
 // familias del Maestro, por orden alfabético, y al final «Otros».
 function famPedido(p) { return p.deCompras ? p.familia : famOf(p); }
+// Familias de los pedidos por orden alfabético; «Otros» y «Sin familia» al final.
 function familiasPedido(cat) {
-  const l = familiasDe(cat);
-  const mas = [];
-  productosPedido(cat).forEach(p => { if (p.deCompras && !l.includes(p.familia) && !mas.includes(p.familia)) mas.push(p.familia); });
-  mas.sort((a, b) => a.localeCompare(b, "es"));
-  return l.concat(mas.filter(f => f !== OTROS), mas.includes(OTROS) ? [OTROS] : []);
+  const l = [];
+  productosPedido(cat).forEach(p => { const f = famPedido(p); if (!l.includes(f)) l.push(f); });
+  const fin = [OTROS, SIN_FAMILIA];
+  return l.filter(f => !fin.includes(f)).sort((a, b) => a.localeCompare(b, "es")).concat(fin.filter(f => l.includes(f)));
 }
 // Los productos de una familia, por orden alfabético.
 function productosDeFam(cat, fam) {
@@ -2033,7 +2102,9 @@ function productosDeFam(cat, fam) {
 // si no, el de la última compra. Sin compras: "Sin proveedor".
 function provDe(b, nombre) {
   const k = Object.keys(b.items).find(x => x.split(SEP)[1] === nombre);
-  return k ? k.split(SEP)[0] : proveedoresDeProd(nombre)[0];
+  if (k) return k.split(SEP)[0];
+  const provs = proveedoresDeProd(nombre);
+  return provElegido[nombre] && provs.includes(provElegido[nombre]) ? provElegido[nombre] : provs[0];
 }
 function cantEnBorrador(b, nombre) { return b.items[provDe(b, nombre) + SEP + nombre] || 0; }
 
@@ -2059,8 +2130,11 @@ function pdRowHtml(p) {
   const pv = provs.length > 1
     ? '<select data-pv>' + provs.map(v => '<option value="' + esc(v) + '"' + (v === prov ? " selected" : "") + '>' + esc(v) + '</option>').join("") + '</select>'
     : esc(prov);
+  // Agregar un proveedor (queda en el Maestro para todos), mientras haya lugar.
+  const reales = provs.filter(v => v !== SIN_PROV).length;
+  const mas = maestro && reales < PROVS_MAX ? '<button type="button" class="pv-mas" data-pvmas>+ proveedor</button>' : "";
   return '<div class="q-row" data-name="' + esc(norm(p.nombre)) + '" data-prov="' + esc(prov) + '"><div class="q-name">' + esc(p.nombre) +
-    '<small>' + det.join(" · ") + '</small><span class="pv">' + pv + '</span><span class="eq"></span></div>' +
+    '<small>' + det.join(" · ") + '</small><span class="pv">' + pv + mas + '</span><span class="eq"></span></div>' +
     '<input type="text" inputmode="decimal" autocomplete="off" data-item="' + esc(p.nombre) + '" placeholder="Cant."></div>';
 }
 
@@ -2083,9 +2157,72 @@ function bindPdRows(box, totalId) {
       guardarBorrador(pdCat, bb);
       pdCambio(row, totalId);
     });
+    const mas = row.querySelector("[data-pvmas]");
+    if (mas) mas.addEventListener("click", () => abrirProvNuevo(inp.getAttribute("data-item")));
     pdMarcar(row);
   });
 }
+
+// ---- Agregar un proveedor a un producto (encargados y administradores).
+// Se elige de los que ya están en el Maestro o se escribe uno nuevo; queda
+// guardado en el Maestro (Proveedor 2 o 3, o el 1 si no tenía) y el
+// producto pasa a pedirse a ese proveedor.
+let provNuevoDe = "";
+function todosLosProveedores() {
+  const s = new Set();
+  (maestro || []).forEach(x => (x.proveedores || []).forEach(v => { if (v) s.add(v); }));
+  return [...s].sort((a, b) => a.localeCompare(b, "es"));
+}
+function abrirProvNuevo(nombre) {
+  provNuevoDe = nombre;
+  document.getElementById("pvTitulo").textContent = nombre;
+  document.getElementById("pvBuscar").value = "";
+  pintarProvNuevo();
+  document.getElementById("provOverlay").classList.add("open");
+}
+function pintarProvNuevo() {
+  const q = document.getElementById("pvBuscar").value.trim();
+  const ya = proveedoresDeProd(provNuevoDe).map(norm);
+  const l = todosLosProveedores().filter(v => !ya.includes(norm(v)) && (!q || norm(v).includes(norm(q)))).slice(0, 60);
+  const exacto = todosLosProveedores().some(v => norm(v) === norm(q));
+  const box = document.getElementById("pvLista");
+  // Primero los que ya existen; el nuevo, al final y con confirmación (así no
+  // se crea uno con el nombre a medio escribir).
+  box.innerHTML = l.map(v => '<button class="cfg-row" data-pvelegir="' + esc(v) + '"><div><div class="n">' + esc(v) + '</div></div><span>›</span></button>').join("") +
+    (q.length >= 3 && !exacto ? '<button class="cfg-row" data-pvnuevo="' + esc(q) + '"><div><div class="n">Agregar «' + esc(q) + '»</div><div class="d">Proveedor nuevo</div></div><span>›</span></button>' : "") +
+    (!l.length && !q ? '<div class="help-text" style="margin:8px 0;">Escribí el nombre del proveedor.</div>' : "");
+  box.querySelectorAll("[data-pvelegir]").forEach(b => b.addEventListener("click", () => elegirProvNuevo(b.getAttribute("data-pvelegir"))));
+  box.querySelectorAll("[data-pvnuevo]").forEach(b => b.addEventListener("click", () => {
+    const v = b.getAttribute("data-pvnuevo");
+    if (confirm("¿Agregar «" + v + "» como proveedor nuevo de " + provNuevoDe + "?\n\nEscribilo completo, como figura en las facturas.")) elegirProvNuevo(v);
+  }));
+}
+document.getElementById("pvBuscar").addEventListener("input", pintarProvNuevo);
+document.getElementById("pvCancelar").addEventListener("click", () => closeOverlay("provOverlay"));
+function elegirProvNuevo(prov) {
+  const nombre = provNuevoDe;
+  if (!nombre || !prov) return;
+  const antes = proveedoresDeProd(nombre);
+  if (antes.filter(v => v !== SIN_PROV).length >= PROVS_MAX) { showToast("Ya tiene " + PROVS_MAX + " proveedores"); return; }
+  const op = queueChange("maestro_prov", { producto: nombre, proveedor: prov });
+  applyOp(op);
+  saveLocalCache();
+  // Lo anotado de ese producto pasa al proveedor nuevo.
+  const b = borrador(pdCat);
+  const k = Object.keys(b.items).find(x => x.split(SEP)[1] === nombre);
+  const cant = k ? b.items[k] : 0;
+  if (k) delete b.items[k];
+  b.items[prov + SEP + nombre] = cant > 0 ? cant : 0;
+  if (!(cant > 0)) delete b.items[prov + SEP + nombre];
+  guardarBorrador(pdCat, b);
+  closeOverlay("provOverlay");
+  showToast("Proveedor agregado: " + prov);
+  // El producto se pide a ese proveedor: se vuelve a dibujar la lista.
+  provElegido[nombre] = prov;
+  if (pdStep === 3) openPdLista(); else if (pdStep === 2) buscarProducto();
+}
+// Proveedor elegido en este pedido para un producto sin cantidad todavía.
+const provElegido = {};
 
 function openPdLista() {
   const lista = productosDeFam(pdCat, pdFam);

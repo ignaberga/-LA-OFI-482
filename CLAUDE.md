@@ -287,26 +287,35 @@ quiere armar.
   pedido, cada renglón con su categoría (`lineasTodas`). Modificar trae
   todas las categorías del pedido (`editandoPedido`); la tarjeta dice
   "Cocina + Limpieza…". La fecha es la de la pantalla de categorías.
-- **PENDIENTES (anotados por Ignacio el 04/12/2026, para hacer más
-  adelante; no empezar sin que él lo pida):**
-  1. **Maestro con más de un proveedor** en algunos productos. A definir
-     cómo: repetir el renglón cambiando solo el proveedor, o varios
-     proveedores en el mismo renglón (ej. columnas Proveedor 2, 3). En los
-     pedidos habría que volver a dejar elegir el proveedor.
-  2. **Productos duplicados** escritos distinto (ej. "Tonica 1,5 lt" y
-     "Tonica 1500cc"): unificarlos para que no haya listas largas con
-     repetidos (Maestro y catálogos; ojo con los nombres de los catálogos,
-     que tienen que seguir siendo los de Cuccina, y con los Conteos ya
-     cargados).
-  3. **Agregar un proveedor a un producto desde el celular** (Config),
-     para que un encargado que pide, por ejemplo, un Fernet a un proveedor
-     que no está en el Maestro lo pueda cargar él (escribiría en el
-     Maestro; definir quién puede).
-  4. **Orden alfabético dentro de cada categoría** (ej. todo Barra en
-     orden alfabético). A confirmar si son las familias, los productos o
-     los dos, y si es en los pedidos, en el stock o en ambos (hoy: familias
-     en el orden del Catálogo y productos alfabéticos dentro de cada
-     familia en los pedidos; en el stock, el orden del Catálogo).
+- **Diciembre 2026 (pedidos de Ignacio, los que había anotado como
+  pendientes):**
+  - **Los pedidos salen SOLO del Maestro** (`productosParaPedidos_`, campo
+    `maestro` de get_all; la app nueva pide `mae=1` y ya no recibe precios
+    ni compras_pedido, que quedan para la app vieja). Todos los bares ven
+    la misma lista. El Catálogo de cada bar queda **solo para el stock**.
+    El código de Cuccina del pedido sale del Catálogo del bar si el nombre
+    coincide (si no, va vacío; a Ignacio no le importa que el nombre del
+    Maestro sea distinto al del catálogo).
+  - **Maestro con Proveedor 1, 2 y 3** (`MAESTRO_HEADERS`; las hojas
+    viejas con un solo "Proveedor" se pasan solas, `acomodarMaestro_`). En
+    el pedido va el 1; si hay más, lista para elegir.
+  - **"+ proveedor" en cada producto del pedido** (encargados y
+    administradores; acción `maestro_prov`, `agregarProveedorMaestro_`):
+    se elige uno de la lista o se escribe uno nuevo (con confirmación) y
+    queda en el Maestro, en el primer lugar libre; con 3 no aparece.
+  - **Familias de los pedidos en orden alfabético**, "Otros" al final (el
+    stock sigue con el orden del Catálogo).
+  - **Duplicados:** los borran Ignacio y Noel a mano en el Maestro. El menú
+    pasó a ser **"Revisar Maestro (listas y faltantes)"**: ya **no agrega
+    nada solo** (si no, volvía a meter los nombres borrados); acomoda las
+    columnas, pone las listas, pinta de amarillo lo que no tiene Proveedor
+    1 y arma la hoja **"Faltan en el Maestro"** con los productos de los
+    catálogos que no están.
+  - **Repetidos en los catálogos** (pasó en Archi: "Coca Cola" 3 veces, se
+    creía que para el Top 10 había que repetirlo; no hace falta, Completo
+    incluye los Top 10): la app usa cada nombre una sola vez
+    (`sinRepetidos`; si alguno era Top 10 queda Top 10) y no manda
+    renglones repetidos en el pedido. Los catálogos los limpia Ignacio.
 - **Velocidad (17/10/2026, pedido de Ignacio):**
   - Planilla central: memoria rápida de Google (CacheService) para
     Personas y Bares (10 min) y los precios de cada bar (6 h, clave con la

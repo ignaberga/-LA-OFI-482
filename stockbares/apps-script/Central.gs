@@ -15,11 +15,12 @@
 //     por coma) | Clave | Link de instalacion. La Clave y el Link los arma
 //     el menu "Stock bares > Armar links de instalacion".
 //   - "Maestro" (desde noviembre 2026): Producto | Categoria | Familia |
-//     Unidad | Proveedor, un renglon por producto. De ahi sale el proveedor de los
-//     pedidos. Se completa a mano; el menu "Armar / completar Maestro"
-//     agrega los productos nuevos de los catalogos. Ya no se cargan
-//     compras ni se usan precios: las hojas de compras de abajo quedan de
-//     antes (sirven para los "Otros (de las compras)" de los pedidos).
+//     Unidad | Proveedor 1 | Proveedor 2 | Proveedor 3, un renglon por
+//     producto. De ahi salen los productos y proveedores de los pedidos
+//     (iguales para todos los bares). Se completa a mano; el menu
+//     "Revisar Maestro" pone las listas y arma la hoja "Faltan en el
+//     Maestro" (no agrega nada solo). Ya no se cargan compras ni se usan
+//     precios: las hojas de compras de abajo quedan de antes.
 //   - "Compras <Bar>" (una por bar, ej. "Compras Archie"): se pega el
 //     detalle de compras de Cuccina de ese bar, tal cual sale. Se usan las
 //     columnas Fecha Documento, Razon Social (proveedor), Descripcion y
@@ -86,8 +87,8 @@ const ROL_ENCARGADO = "Encargado";
 // Que puede hacer cada rol (acciones que manda la app).
 const ACCIONES_ROL = {
   "Administrador": ["add", "cerrar", "reabrir", "delete_dia", "delete_carga", "replace_carga", "product_set",
-    "product_remove", "config_add", "config_remove", "pedido_add", "pedido_edit", "pedido_delete", "equiv_set"],
-  "Encargado": ["add", "cerrar", "pedido_add", "pedido_edit", "pedido_delete"]
+    "product_remove", "config_add", "config_remove", "pedido_add", "pedido_edit", "pedido_delete", "equiv_set", "maestro_prov"],
+  "Encargado": ["add", "cerrar", "pedido_add", "pedido_edit", "pedido_delete", "maestro_prov"]
 };
 
 const SHEET_BARES = "Bares";
@@ -532,16 +533,22 @@ function leerPrecios_() {
 // (cada uno en su familia).
 // ------------------------------------------------------------
 const SHEET_MAESTRO = "Maestro";
-const MAESTRO_HEADERS = ["Producto", "Categoría", "Familia", "Unidad", "Proveedor"];
+// Hasta 3 proveedores por producto (diciembre 2026): el 1 es el que se pone
+// solo en los pedidos; si hay mas, se elige de una lista.
+const MAESTRO_HEADERS = ["Producto", "Categoría", "Familia", "Unidad", "Proveedor 1", "Proveedor 2", "Proveedor 3"];
+const MAESTRO_PROVS = 3;
 const FAMILIA_OTROS = "Otros";
+const SHEET_FALTAN = "Faltan en el Maestro";
 
 // Columnas del Maestro por su titulo (asi se leen tambien las hojas de las
-// versiones anteriores: Codigo | Producto | Familia | Proveedor, o
-// Producto | Familia | Proveedor).
+// versiones anteriores: Codigo | Producto | Familia | Proveedor, o con un
+// solo "Proveedor").
 function colsMaestro_(titulos) {
   const t = (titulos || []).map(norm_);
   const c = function (n) { return t.indexOf(n); };
-  return { producto: c("producto"), categoria: c("categoria"), familia: c("familia"), unidad: c("unidad"), proveedor: c("proveedor") };
+  const provs = [];
+  t.forEach(function (x, i) { if (/^proveedor( \d+)?$/.test(x)) provs.push(i); });
+  return { producto: c("producto"), categoria: c("categoria"), familia: c("familia"), unidad: c("unidad"), provs: provs };
 }
 function filasMaestro_(data) {
   if (!data.length) return [];
@@ -549,22 +556,24 @@ function filasMaestro_(data) {
   if (C.producto < 0) return [];
   const v = function (r, i) { return i >= 0 ? String(r[i] === null || r[i] === undefined ? "" : r[i]).trim() : ""; };
   return data.slice(1).map(function (r) {
-    return { producto: v(r, C.producto), categoria: v(r, C.categoria), familia: v(r, C.familia), unidad: v(r, C.unidad), proveedor: v(r, C.proveedor) };
+    const provs = [];
+    C.provs.forEach(function (i) { const p = v(r, i); if (p && provs.indexOf(p) < 0) provs.push(p); });
+    return { producto: v(r, C.producto), categoria: v(r, C.categoria), familia: v(r, C.familia), unidad: v(r, C.unidad), proveedores: provs };
   }).filter(function (x) { return x.producto; });
 }
 
-// { filas: [...], porNombre: {nombre normalizado: proveedor} }. Si un
+// { filas: [...], porNombre: {nombre normalizado: [proveedores]} }. Si un
 // producto quedo repetido, vale el primero. Se guarda en la memoria rapida.
 let MAESTRO_ = null;
 function leerMaestro_() {
   if (MAESTRO_) return MAESTRO_;
-  const k = "ms|" + versionPrecios_();
+  const k = "ms2|" + versionPrecios_();
   const c = cacheGet_(k);
   if (c && Array.isArray(c.filas)) return (MAESTRO_ = c);
   const sh = central_().getSheetByName(SHEET_MAESTRO);
   const filas = filasMaestro_(sh ? sh.getDataRange().getValues() : []);
   const porNombre = {};
-  filas.forEach(function (x) { const n = norm_(x.producto); if (x.proveedor && !(n in porNombre)) porNombre[n] = x.proveedor; });
+  filas.forEach(function (x) { const n = norm_(x.producto); if (x.proveedores.length && !(n in porNombre)) porNombre[n] = x.proveedores; });
   MAESTRO_ = { filas: filas, porNombre: porNombre };
   cachePut_(k, MAESTRO_, CACHE_PRECIOS_SEG);
   return MAESTRO_;
@@ -576,100 +585,135 @@ function catMaestro_(c) {
   const n = norm_(c);
   return /^cocina|^comida/.test(n) ? "Cocina" : /^limpieza/.test(n) ? "Limpieza" : /^descartable/.test(n) ? "Descartables" : "Barra";
 }
-function proveedorMaestro_(m, nombre) { return m.porNombre[norm_(nombre)] || ""; }
+function proveedoresMaestro_(m, nombre) { return m.porNombre[norm_(nombre)] || []; }
 
-// Para los pedidos de un bar: los productos del Maestro que no estan en su
-// catalogo. Si todavia no hay Maestro, las bebidas que compro el bar.
-function otrosParaPedidos_(catalogo, extrasCompras) {
-  const m = leerMaestro_();
-  if (!m.filas.length) return extrasCompras;
-  const en = {}, cod = {};
-  catalogo.forEach(function (p) { en[norm_(p.nombre)] = true; });
-  (extrasCompras || []).forEach(function (x) { if (x.codigo) cod[norm_(x.nombre)] = x.codigo; });
+// Los productos de los pedidos (diciembre 2026): SOLO los del Maestro, los
+// mismos para todos los bares (el Catalogo de cada bar queda para el
+// stock). El codigo de Cuccina sale del Catalogo de ese bar si el nombre
+// coincide.
+function productosParaPedidos_(catalogo) {
+  const cod = {};
+  catalogo.forEach(function (p) { if (p.codigo) cod[norm_(p.nombre)] = p.codigo; });
   const vistos = {};
-  return m.filas.filter(function (x) {
+  return leerMaestro_().filas.filter(function (x) {
     const n = norm_(x.producto);
-    if (en[n] || vistos[n]) return false;
+    if (vistos[n]) return false;
     return (vistos[n] = true);
   }).map(function (x) {
     return { nombre: x.producto, categoria: catMaestro_(x.categoria), familia: x.familia || FAMILIA_OTROS, unidad: x.unidad,
-      contenido: "", codigo: cod[norm_(x.producto)] || "", proveedores: x.proveedor ? [x.proveedor] : [] };
+      codigo: cod[norm_(x.producto)] || "", proveedores: x.proveedores };
   });
 }
 
+// Para la app de antes (mientras se actualiza): lo del Maestro que no esta
+// en el catalogo del bar.
+function otrosParaPedidos_(catalogo, extrasCompras) {
+  const m = leerMaestro_();
+  if (!m.filas.length) return extrasCompras;
+  const en = {};
+  catalogo.forEach(function (p) { en[norm_(p.nombre)] = true; });
+  return productosParaPedidos_(catalogo).filter(function (x) { return !en[norm_(x.nombre)]; });
+}
+
+// Pasa una hoja Maestro de una version anterior a las columnas de ahora sin
+// perder nada de lo escrito (los datos se leen, se vacia y se escriben de
+// nuevo). Devuelve las filas ya en el orden de MAESTRO_HEADERS.
+function acomodarMaestro_(sh) {
+  const data = sh.getDataRange().getValues();
+  const filas = filasMaestro_(data).map(function (x) {
+    const r = [x.producto, x.categoria, x.familia, x.unidad];
+    for (let i = 0; i < MAESTRO_PROVS; i++) r.push(x.proveedores[i] || "");
+    // Si una hoja vieja tenia mas proveedores, los de mas se pierden: no
+    // pasa, porque antes habia uno solo.
+    return r;
+  });
+  const igual = MAESTRO_HEADERS.every(function (h, i) { return norm_(data[0][i]) === norm_(h); });
+  if (!igual) {
+    sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
+    sh.clearContents();
+    lugar_(sh, filas.length + 1, MAESTRO_HEADERS.length);
+    sh.getRange(1, 1, 1, MAESTRO_HEADERS.length).setValues([MAESTRO_HEADERS]).setFontWeight("bold");
+    if (filas.length) sh.getRange(2, 1, filas.length, MAESTRO_HEADERS.length).setValues(filas);
+    sh.setFrozenRows(1);
+  }
+  return filas;
+}
+
+// Menu "Revisar Maestro": acomoda las columnas, pone las listas para elegir
+// (categoria, familia, unidad, proveedores), pinta de amarillo lo que no
+// tiene proveedor y arma la hoja "Faltan en el Maestro" con los productos
+// de los catalogos que no estan. Ya no agrega nada solo: el Maestro lo
+// manejan Ignacio y Noel (decision de diciembre 2026).
 function armarMaestro() {
   const sh = central_().getSheetByName(SHEET_MAESTRO) || hojaCentral_(SHEET_MAESTRO, MAESTRO_HEADERS);
-  const data = sh.getDataRange().getValues();
-  const C = colsMaestro_(data[0]);
-  const igual = MAESTRO_HEADERS.every(function (h, i) { return norm_(data[0][i]) === norm_(h); });
-  // Todo se pasa a Producto | Categoria | Familia | Unidad | Proveedor, sin
-  // perder nada de lo escrito.
-  const filas = filasMaestro_(data).map(function (x) { return [x.producto, x.categoria, x.familia, x.unidad, x.proveedor]; });
-  const donde = {};
-  filas.forEach(function (r, i) { const k = norm_(r[0]); if (!(k in donde)) donde[k] = i; });
-  const antes = filas.length;
-  let completados = 0;
-  // Completa lo vacio de un producto; si no esta, lo agrega.
-  const poner = function (nombre, categoria, familia, unidad, prov) {
-    const k = norm_(nombre);
-    if (!(k in donde)) { donde[k] = filas.length; filas.push([nombre, categoria, familia, unidad, prov]); return; }
-    const r = filas[donde[k]];
-    if (!r[1]) r[1] = categoria;
-    if (!r[2]) r[2] = familia;
-    if (!r[3]) r[3] = unidad;
-    if (!r[4] && prov) { r[4] = prov; completados++; }
-  };
-  const provDe = function (x) { return ((x || {}).proveedores || []).filter(function (v) { return v && v !== "Sin proveedor"; })[0] || ""; };
-  const extras = [];
+  const filas = acomodarMaestro_(sh);
+  const enMaestro = {};
+  filas.forEach(function (r) { enMaestro[norm_(r[0])] = true; });
+  const faltan = [], vistos = {};
   leerBares_().forEach(function (b) {
     try { SS = SpreadsheetApp.openById(b.id); } catch (e) { return; }
     CATALOGO_ = null;
-    const catalogo = readCatalogo_();
-    const pr = calcularPreciosBar_(b.nombre, catalogo, true);
-    catalogo.forEach(function (p) { poner(p.nombre, p.categoria, p.familia, p.unidad, provDe(pr.precios[p.nombre])); });
-    pr.extras.forEach(function (x) { extras.push(x); });
+    readCatalogo_().forEach(function (p) {
+      const k = norm_(p.nombre);
+      if (enMaestro[k] || vistos[k]) return;
+      vistos[k] = true;
+      faltan.push([b.nombre, p.nombre, p.categoria, p.familia, p.unidad]);
+    });
   });
   SS = null; CATALOGO_ = null;
-  // Las bebidas compradas que no estan en ningun catalogo, al final.
-  extras.forEach(function (x) { poner(x.nombre, "Barra", FAMILIA_OTROS, x.unidad, provDe(x)); });
-  if (!igual) {
-    // Hoja de una version anterior: se vacia y se escribe de nuevo con las
-    // columnas nuevas (los datos son los mismos, ya leidos arriba).
-    sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
-    sh.clearContents();
-    sh.getRange(1, 1, 1, MAESTRO_HEADERS.length).setValues([MAESTRO_HEADERS]).setFontWeight("bold");
-  }
-  sh.setFrozenRows(1);
-  if (filas.length) {
-    lugar_(sh, filas.length + 1, MAESTRO_HEADERS.length);
-    sh.getRange(2, 1, filas.length, MAESTRO_HEADERS.length).setValues(filas);
-  }
+  const hf = central_().getSheetByName(SHEET_FALTAN) || central_().insertSheet(SHEET_FALTAN);
+  hf.clearContents();
+  const out = [["Bar", "Producto", "Categoría", "Familia", "Unidad"]].concat(faltan.length ? faltan : [["No falta ninguno: todos los productos de los catálogos están en el Maestro.", "", "", "", ""]]);
+  lugar_(hf, out.length, 5);
+  hf.getRange(1, 1, out.length, 5).setValues(out);
+  hf.getRange(1, 1, 1, 5).setFontWeight("bold");
+  hf.setFrozenRows(1);
   // Listas para elegir (se puede escribir otra cosa igual).
   const n = Math.max(sh.getMaxRows() - 1, 1);
-  const lista = function (col) {
+  const lista = function (cols) {
     const o = {};
-    filas.forEach(function (r) { if (r[col]) o[r[col]] = true; });
+    filas.forEach(function (r) { cols.forEach(function (c) { if (r[c]) o[r[c]] = true; }); });
     return Object.keys(o).sort(function (a, b) { return a.localeCompare(b); }).slice(0, 500);
   };
-  const provs = {};
-  lista(4).forEach(function (v) { provs[v] = true; });
-  leerPrecios_().forEach(function (p) { if (p.proveedor && p.proveedor !== "Sin proveedor") provs[p.proveedor] = true; });
-  const valid = function (col, l) {
-    if (l.length) sh.getRange(2, col, n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(l, true).setAllowInvalid(true).build());
+  const valid = function (col, l, cuantas) {
+    if (l.length) sh.getRange(2, col, n, cuantas || 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(l, true).setAllowInvalid(true).build());
   };
   valid(2, ["Barra", "Cocina", "Limpieza", "Descartables"]);
-  valid(3, lista(2));
-  valid(4, lista(3));
-  valid(5, Object.keys(provs).sort(function (a, b) { return a.localeCompare(b); }).slice(0, 500));
+  valid(3, lista([2]));
+  valid(4, lista([3]));
+  valid(5, lista([4, 5, 6]), MAESTRO_PROVS);
   sh.setConditionalFormatRules([SpreadsheetApp.newConditionalFormatRule()
     .whenFormulaSatisfied('=AND($A2<>"",$E2="")').setBackground("#FFF2CC")
     .setRanges([sh.getRange(2, 1, n, MAESTRO_HEADERS.length)]).build()]);
   MAESTRO_ = null;
   nuevaVersionPrecios_();
-  const faltan = filas.filter(function (r) { return r[0] && !r[4]; }).length;
-  SpreadsheetApp.getUi().alert("Listo.\n\n" + (filas.length - antes) + " productos nuevos en el Maestro.\n" +
-    completados + " proveedores completados con las compras.\n" + faltan + " productos siguen sin proveedor (en amarillo): " +
-    "completalos a mano en la columna Proveedor.");
+  const sinProv = filas.filter(function (r) { return r[0] && !r[4]; }).length;
+  SpreadsheetApp.getUi().alert("Listo.\n\n" + filas.length + " productos en el Maestro; " + sinProv + " sin proveedor (en amarillo).\n" +
+    (faltan.length ? faltan.length + " productos de los catálogos no están en el Maestro: los ves en la hoja «" + SHEET_FALTAN +
+      "». Si alguno hay que pedirlo, copialo al Maestro." : "Todos los productos de los catálogos están en el Maestro."));
+}
+
+// Desde la app (encargados y administradores): agregar un proveedor a un
+// producto del Maestro, en el primer lugar libre (Proveedor 1, 2 o 3).
+function agregarProveedorMaestro_(producto, proveedor) {
+  const sh = central_().getSheetByName(SHEET_MAESTRO);
+  if (!sh || !producto || !proveedor) return { ok: true };
+  acomodarMaestro_(sh);
+  const data = sh.getDataRange().getValues();
+  const k = norm_(producto);
+  for (let i = 1; i < data.length; i++) {
+    if (norm_(data[i][0]) !== k) continue;
+    const provs = data[i].slice(4, 4 + MAESTRO_PROVS).map(function (v) { return String(v || "").trim(); });
+    if (provs.some(function (v) { return norm_(v) === norm_(proveedor); })) return { ok: true };
+    const libre = provs.indexOf("");
+    if (libre < 0) return { ok: false, error: "ya tiene " + MAESTRO_PROVS + " proveedores", descartar: true };
+    sh.getRange(i + 1, 5 + libre).setValue(proveedor);
+    MAESTRO_ = null;
+    nuevaVersionPrecios_();
+    return { ok: true };
+  }
+  // El producto ya no esta en el Maestro: no se hace nada.
+  return { ok: true };
 }
 
 function recalcularPrecios() {
@@ -771,8 +815,8 @@ function calcularPreciosBar_(barNombre, catalogo, sinMaestro) {
       .sort(function (a, b) { return b.fecha - a.fecha; });
     hits.forEach(function (h) { usados[h.i] = true; });
     // El proveedor de la hoja Maestro manda (uno solo por producto).
-    const pm = maestro && proveedorMaestro_(maestro, prod.nombre);
-    if (pm) { out[prod.nombre] = { costo: null, proveedores: [pm], porProveedor: {} }; return; }
+    const pm = maestro ? proveedoresMaestro_(maestro, prod.nombre) : [];
+    if (pm.length) { out[prod.nombre] = { costo: null, proveedores: pm, porProveedor: {} }; return; }
     // De las compras se toman solo bebidas: lo de Cocina no lleva precio.
     if (prod.categoria !== "Barra") { out[prod.nombre] = { costo: null, proveedores: [], porProveedor: {} }; return; }
     // Si hay compras con proveedor, no se mezclan las que no lo traen.
@@ -811,7 +855,7 @@ function calcularPreciosBar_(barNombre, catalogo, sinMaestro) {
     const prod = m && /^lit/.test(norm_(l[0].medida)) ? { unidad: "Botellas", contenido: m[1].replace(",", ".") + " " + m[2].toLowerCase().replace(/^lts?$/, "l") } : null;
     const porProveedor = {}, provs = [];
     l.forEach(function (h) { if (provs.indexOf(h.proveedor) < 0) { provs.push(h.proveedor); porProveedor[h.proveedor] = prod ? precioPorUnidad_(h, prod) : h.precio; } });
-    const pm = maestro && proveedorMaestro_(maestro, l[0].nombre);
+    const pm = maestro && proveedoresMaestro_(maestro, l[0].nombre)[0];
     return { nombre: l[0].nombre, codigo: l[0].codigo || "", unidad: prod ? prod.unidad : unidadDeMedida_(l[0].medida), contenido: prod ? prod.contenido : "",
       costo: porProveedor[provs[0]], proveedores: [pm || provs[0]], porProveedor: porProveedor };
   }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre); });
@@ -889,7 +933,7 @@ function onOpen() {
   if (!central_().getSheetByName(SHEET_RESUMEN_PED)) resumirPedidos_();
   SpreadsheetApp.getUi().createMenu("Stock bares")
     .addItem("Armar links de instalación", "armarLinks")
-    .addItem("Armar / completar Maestro", "armarMaestro")
+    .addItem("Revisar Maestro (listas y faltantes)", "armarMaestro")
     .addItem("Cambiar la dirección del código", "cambiarDireccion")
     .addToUi();
 }
@@ -1798,7 +1842,9 @@ function doGet_(e) {
     const admin = yo.rol === ROL_ADMIN;
     const catalogo = readCatalogo_();
     const listas = readListas_();
-    const pr = preciosDelBar_(bar, catalogo, admin);
+    // La app nueva (mae=1) ya no usa precios: solo hace falta para los
+    // "Nuevos en las compras" del administrador.
+    const pr = p.mae && !admin ? { precios: {}, extras: [], nuevos: [] } : preciosDelBar_(bar, catalogo, admin);
     // Solo los ultimos DIAS_A_LA_APP dias de stock (los de antes quedan en
     // la planilla). "desde" = el dia mas viejo que se manda.
     const conteos = readConteos_();
@@ -1815,11 +1861,13 @@ function doGet_(e) {
       cantidades: listas.cantidades,
       cierres: readCierres_(),
       pedidos: readPedidosDelBar_(bar.nombre),
-      precios: pr.precios,
+      precios: p.mae ? {} : pr.precios,
       whatsapp: bar.whatsapp,
       compras_nuevas: admin ? pr.nuevos : [],
-      // Para los pedidos: lo del Maestro que no esta en el catalogo del bar.
-      compras_pedido: otrosParaPedidos_(catalogo, pr.extras),
+      // Para los pedidos: los productos del Maestro (la app nueva pide
+      // mae=1; la de antes usa compras_pedido y precios).
+      maestro: productosParaPedidos_(catalogo),
+      compras_pedido: p.mae ? [] : otrosParaPedidos_(catalogo, pr.extras),
       planilla: admin ? "https://docs.google.com/spreadsheets/d/" + bar.id + "/edit" : ""
     });
   }
@@ -1848,7 +1896,7 @@ function doPost(e) {
   // no hace falta abrir la del bar.
   let barAbierto;
   try {
-    const soloCentral = /^pedido_|^equiv_set$/.test(action);
+    const soloCentral = /^pedido_|^equiv_set$|^maestro_prov$/.test(action);
     barAbierto = soloCentral ? barPermitido_(yo, body.bar) : abrirBar_(yo, body.bar);
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
@@ -1936,6 +1984,11 @@ function doPost(e) {
           sh.getRange(ultima + 1, 1, nuevas.length, PEDIDOS_CENTRAL_HEADERS.length).setValues(nuevas);
         }
       }
+
+    } else if (action === "maestro_prov") {
+      // Un encargado o un administrador agrega un proveedor a un producto.
+      const r = agregarProveedorMaestro_(String(body.producto || "").trim(), String(body.proveedor || "").trim());
+      if (!r.ok) return jsonOut_(r);
 
     } else if (action === "equiv_set") {
       // "Este nombre de las compras es tal producto del stock" (o "No es stock").
