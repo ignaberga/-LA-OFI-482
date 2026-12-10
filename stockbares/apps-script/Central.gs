@@ -220,7 +220,7 @@ function onEdit(e) {
     const n = e && e.range ? e.range.getSheet().getName() : "";
     if (n === SHEET_PERSONAS || n === SHEET_BARES) cacheBorrar_(["pb"]);
     if (n === SHEET_EQUIV || n === SHEET_PRECIOS || n === SHEET_MAESTRO || /^(compras|proveedores)\b/i.test(n)) nuevaVersionPrecios_();
-    if (n === SHEET_PEDIDOS || (n === SHEET_RESUMEN_PED && e.range.getRow() <= 3)) resumirPedidos_();
+    if (n === SHEET_PEDIDOS || (n === SHEET_RESUMEN_PED && e.range.getRow() <= 4)) resumirPedidos_();
   } catch (err) {}
 }
 
@@ -1455,33 +1455,40 @@ function hojaPedidosCentral_() {
 // precios desde noviembre 2026). No cuenta los Cancelados. Se rearma al cambiar las
 // fechas, al cambiar algo en la hoja Pedidos y con cada pedido de la app.
 const SHEET_RESUMEN_PED = "Resumen de pedidos";
-const RESPED_FILA = 5;
+// B1 Desde, B2 Hasta, B3 Bar, B4 Proveedor, nota en el 5 y la tabla desde el 6.
+const RESPED_FILA = 6;
+const SHEET_LISTAS = "Listas (no tocar)";
 function hojaResumenPedidos_() {
   const c = central_();
   let sh = c.getSheetByName(SHEET_RESUMEN_PED);
   if (sh) {
-    // Hojas creadas antes de tener el calendario o el Bar: se agregan una vez
+    // Hojas creadas antes de tener el calendario, el Bar o el Proveedor: se
+    // agregan una vez.
     if (!sh.getRange(1, 2).getDataValidation()) calendarioResumen_(sh);
-    if (norm_(sh.getRange(3, 1).getValue()) !== "bar") ponerBarResumen_(sh);
+    if (norm_(sh.getRange(3, 1).getValue()) !== "bar") sh.getRange(3, 1, 1, 2).setValues([["Bar", ""]]);
+    if (norm_(sh.getRange(4, 1).getValue()) !== "proveedor") ponerFiltrosResumen_(sh);
     return sh;
   }
   sh = c.insertSheet(SHEET_RESUMEN_PED);
   const hoy = new Date();
   const desde = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 7);
-  sh.getRange(1, 1, 2, 2).setValues([["Desde", desde], ["Hasta", new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate())]]);
-  sh.getRange(1, 1, 2, 1).setFontWeight("bold");
-  sh.getRange(1, 2, 2, 1).setNumberFormat("dd/mm/yyyy").setBackground("#FFF2CC");
+  sh.getRange(1, 1, 3, 2).setValues([["Desde", desde], ["Hasta", new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate())], ["Bar", ""]]);
+  sh.getRange(1, 2, 2, 1).setNumberFormat("dd/mm/yyyy");
   calendarioResumen_(sh);
-  ponerBarResumen_(sh);
+  ponerFiltrosResumen_(sh);
   return sh;
 }
-// B3: de que bar (o "Todos"). La nota pasa al renglon 4.
-const TODOS_LOS_BARES = "Todos";
-function ponerBarResumen_(sh) {
-  sh.getRange(3, 1, 1, 2).setValues([["Bar", TODOS_LOS_BARES]]);
-  sh.getRange(3, 1).setFontWeight("bold").setFontColor("#000000");
-  sh.getRange(3, 2).setBackground("#FFF2CC");
-  sh.getRange(4, 1).setValue("Doble clic en la fecha para abrir el calendario; en Bar elegí uno o «Todos». Se arma solo. No cuenta los pedidos Cancelados.")
+// Renglon 4 "Proveedor" y la nota en el 5 (lo que habia de la tabla vieja se
+// borra: la tabla se vuelve a armar enseguida, desde el renglon 6).
+function ponerFiltrosResumen_(sh) {
+  const ultima = Math.max(sh.getLastRow(), 4);
+  sh.getRange(4, 1, ultima - 3, Math.max(sh.getMaxColumns(), 1)).clear();
+  sh.getRange(4, 1, 1, 2).setValues([["Proveedor", ""]]);
+  // "Todos" ya no va: vacio = todos.
+  if (norm_(sh.getRange(3, 2).getValue()) === "todos") sh.getRange(3, 2).setValue("");
+  sh.getRange(1, 1, 4, 1).setFontWeight("bold").setFontColor("#000000");
+  sh.getRange(1, 2, 4, 1).setBackground("#FFF2CC");
+  sh.getRange(5, 1).setValue("Fechas: doble clic para el calendario. Bar y Proveedor: elegí uno o varios (vacío = todos). Se arma solo. No cuenta los pedidos Cancelados.")
     .setFontColor("#6E6166");
 }
 // Desde y Hasta solo aceptan fechas: con doble clic en la celda se abre el calendario
@@ -1489,27 +1496,75 @@ function calendarioResumen_(sh) {
   sh.getRange(1, 2, 2, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireDate()
     .setAllowInvalid(false).setHelpText("Doble clic para elegir la fecha en el calendario").build());
 }
+// Las listas de Bar y Proveedor salen de una hoja oculta que se actualiza
+// sola. La validacion de B3 y B4 se pone una sola vez y no se vuelve a tocar:
+// asi no se pierde "Permitir varias selecciones", que Google no deja activar
+// desde el codigo (lo activa Ignacio a mano, una vez).
+function listasResumen_(sh, bares, proveedores) {
+  const c = central_();
+  let hl = c.getSheetByName(SHEET_LISTAS);
+  if (!hl) { hl = c.insertSheet(SHEET_LISTAS); try { hl.hideSheet(); } catch (e) {} }
+  const n = Math.max(bares.length, proveedores.length, 1);
+  lugar_(hl, n + 1, 2);
+  hl.getRange(1, 1, Math.max(hl.getMaxRows(), 1), 2).clearContent();
+  const out = [["Bares", "Proveedores"]];
+  for (let i = 0; i < n; i++) out.push([bares[i] || "", proveedores[i] || ""]);
+  hl.getRange(1, 1, out.length, 2).setValues(out);
+  const poner = function (fila, col, cuantos) {
+    const celda = sh.getRange(fila, 2);
+    const dv = celda.getDataValidation();
+    const tipo = dv && dv.getCriteriaType ? dv.getCriteriaType() : null;
+    if (tipo === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) return;
+    celda.setDataValidation(SpreadsheetApp.newDataValidation()
+      .requireValueInRange(hl.getRange(2, col, 500, 1), true).setAllowInvalid(true).build());
+  };
+  poner(3, 1);
+  poner(4, 2);
+}
+// Lo elegido en una casilla (con varias selecciones viene "A, B"). Se
+// arma con la lista conocida, por si algun nombre tiene una coma adentro.
+function elegidos_(valor, conocidos) {
+  const partes = String(valor || "").split(",").map(function (x) { return x.trim(); }).filter(String);
+  const k = {};
+  conocidos.forEach(function (x) { k[norm_(x)] = x; });
+  const out = [];
+  for (let i = 0; i < partes.length; i++) {
+    let nombre = partes[i], j = i;
+    // Si juntando con las que siguen forma un nombre conocido, se juntan.
+    for (let m = i + 1; m < partes.length && !k[norm_(nombre)]; m++) {
+      const junto = partes.slice(i, m + 1).join(", ");
+      if (k[norm_(junto)]) { nombre = junto; j = m; }
+    }
+    i = j;
+    if (norm_(nombre) !== norm_(TODOS_LOS_BARES)) out.push(nombre);
+  }
+  return out;
+}
+const TODOS_LOS_BARES = "Todos";
 function resumirPedidos_() {
   const sh = hojaResumenPedidos_();
   const ped = central_().getSheetByName(SHEET_PEDIDOS);
-  const fechas = sh.getRange(1, 2, 3, 1).getValues();
-  const desde = fechaMs_(fechas[0][0]), hasta = fechaMs_(fechas[1][0]);
+  const arriba = sh.getRange(1, 2, 4, 1).getValues();
+  const desde = fechaMs_(arriba[0][0]), hasta = fechaMs_(arriba[1][0]);
   const todas = ped ? ped.getDataRange().getValues() : [[]];
   const C = colsPedidos_(todas[0]);
   const filas = todas.slice(1);
   const bares = leerBares_().map(function (b) { return b.nombre; });
-  // Lista de B3 (los bares cambian): se vuelve a poner cada vez.
-  sh.getRange(3, 2).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList([TODOS_LOS_BARES].concat(bares), true).setAllowInvalid(false).build());
-  const elegido = String(fechas[2][0] || "").trim();
-  const unBar = elegido && norm_(elegido) !== norm_(TODOS_LOS_BARES) ? elegido : "";
+  const provSet = {};
+  filas.forEach(function (r) { const p = String(r[4] || "").trim(); if (p && String(r[5] || "").trim()) provSet[p] = true; });
+  const proveedores = Object.keys(provSet).sort(function (a, b) { return a.localeCompare(b); });
+  listasResumen_(sh, bares, proveedores);
+  const selBares = elegidos_(arriba[2][0], bares);
+  const selProvs = elegidos_(arriba[3][0], proveedores).map(norm_);
   const usados = {}, grupos = {};
   filas.forEach(function (r) {
     if (!String(r[5] || "").trim() || String(r[C.estado]) === "Cancelado") return;
-    if (unBar && !mismoBar_(r[1], unBar)) return;
+    if (selBares.length && !selBares.some(function (b) { return mismoBar_(r[1], b); })) return;
+    const prov = String(r[4] || "").trim() || "Sin proveedor";
+    if (selProvs.length && selProvs.indexOf(norm_(prov)) < 0) return;
     const f = fechaMs_(r[0]);
     if (!f || (desde && f < desde) || (hasta && f > hasta)) return;
-    const prov = String(r[4] || "").trim() || "Sin proveedor", prod = String(r[5]).trim(), bar = String(r[1]).trim();
+    const prod = String(r[5]).trim(), bar = String(r[1]).trim();
     usados[bar] = true;
     const k = prov + "\u0001" + prod;
     const g = grupos[k] = grupos[k] || { prov: prov, prod: prod, unidad: String(r[C.unidad] || ""), bares: {}, cant: 0 };
@@ -1525,19 +1580,19 @@ function resumirPedidos_() {
     return sa - sb || a.prov.localeCompare(b.prov) || a.prod.localeCompare(b.prod);
   });
   const out = [head], negrita = [head.map(function () { return "bold"; })], fondo = [head.map(function () { return "#EEEAE5"; })];
-  let i = 0;
   // Sin precios (decision de noviembre 2026): por proveedor, todo seguido
-  // (sin renglones en blanco, asi se puede filtrar y ordenar).
-  while (i < lista.length) {
-    const prov = lista[i].prov;
-    for (; i < lista.length && lista[i].prov === prov; i++) {
-      const g = lista[i];
-      out.push([g.prov, g.prod, g.unidad].concat(cols.map(function (b) { return g.bares[b] || ""; })).concat([g.cant]));
-      negrita.push(head.map(function (h, j) { return j === 0 || j === head.length - 1 ? "bold" : "normal"; }));
-      fondo.push(head.map(function () { return "#FFFFFF"; }));
-    }
+  // (sin renglones en blanco).
+  lista.forEach(function (g) {
+    out.push([g.prov, g.prod, g.unidad].concat(cols.map(function (b) { return g.bares[b] || ""; })).concat([g.cant]));
+    negrita.push(head.map(function (h, j) { return j === 0 || j === head.length - 1 ? "bold" : "normal"; }));
+    fondo.push(head.map(function () { return "#FFFFFF"; }));
+  });
+  if (out.length === 1) {
+    const que = (selBares.length ? " de " + selBares.join(", ") : "") + (selProvs.length ? " a " + elegidos_(arriba[3][0], proveedores).join(", ") : "");
+    out.push(head.map(function (h, j) { return j ? "" : "No hay pedidos" + que + " entre esas fechas."; }));
+    negrita.push(negrita[0].map(function () { return "normal"; }));
+    fondo.push(head.map(function () { return "#FFFFFF"; }));
   }
-  if (out.length === 1) { out.push(head.map(function (h, j) { return j ? "" : "No hay pedidos " + (unBar ? "de " + unBar + " " : "") + "entre esas fechas."; })); negrita.push(negrita[0].map(function () { return "normal"; })); fondo.push(fondo[1] || head.map(function () { return "#FFFFFF"; })); }
   const ultimaFila = Math.max(sh.getLastRow(), RESPED_FILA);
   sh.getRange(RESPED_FILA, 1, ultimaFila - RESPED_FILA + 1, Math.max(sh.getMaxColumns(), 1)).clear();
   lugar_(sh, RESPED_FILA + out.length - 1, head.length);
