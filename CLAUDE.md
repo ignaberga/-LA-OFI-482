@@ -2,24 +2,25 @@
 
 ## Qué es este proyecto
 
-Ignacio es **contador público** y trabaja en un estudio contable. En este
-repositorio viven apps simples para la oficina, hechas con la misma idea que
-la app de gastos de **La Emilia SAS** (repo `ignaberga/LA-EMILIA-SAS`), que ya
-funciona bien en tres celulares.
+Ignacio es **contador público** y trabaja en un estudio contable. Este
+repositorio es **público** (GitHub Pages en la cuenta gratis solo publica
+repos públicos) y tiene **solo la app de stock de los bares**, hecha con la
+misma idea que la app de gastos de **La Emilia SAS** (repo
+`ignaberga/LA-EMILIA-SAS`), que ya funciona bien en tres celulares.
 
-**Cada app va en su propia carpeta**, con su `index.html`, su
-`apps-script/Code.gs` y su propio `KEY_PREFIX`. La raíz tiene un `index.html`
-que es solo un menú con links a cada app.
+**Todo lo del estudio** (planilla impositiva, SAC, el molde para apps
+nuevas y cualquier proyecto nuevo) está en el repo **privado**
+`ignaberga/Proyectos-de-Oficina` desde diciembre de 2026. **Acá no va nada
+del estudio** (ni código ni notas), y menos datos de clientes o empleados.
 
-| Carpeta | App |
+La raíz tiene un `index.html` que es solo un menú con el link a la app (no
+cambiar el nombre del repo ni de las carpetas: cambiaría la dirección y los
+íconos de los celulares dejarían de abrir).
+
+| Carpeta | Qué es |
 |---|---|
 | `stockbares/` | Stock de los bares de Noel (jefe de Ignacio). Ver abajo. |
-| `archivo/` | Versiones viejas guardadas por si se quieren recuperar. |
-| `molde/` | Molde de ingresos y gastos (copia de La Emilia sin nada del campo), base para apps nuevas. |
-
-Para una app nueva: copiar `molde/` a una carpeta nueva, cambiarle el
-`KEY_PREFIX` y adaptarla. Antes de cambiar nada, preguntarle a Ignacio qué
-quiere armar.
+| `archivo/` | Versión vieja de stockbares guardada por si se quiere recuperar. |
 
 ## Stock de bares (`stockbares/`)
 
@@ -416,26 +417,6 @@ quiere armar.
    borra).
 8. **Copia de seguridad** descargable en un archivo desde Config.
 
-## Cómo adaptar el molde
-
-Arriba del `<script>` de cada `index.html` está el bloque **AJUSTES DEL PROYECTO**:
-
-- `APP_NAME`, `APP_SUB`: nombre y subtítulo.
-- `PEOPLE`: quiénes cargan (hoy tiene nombres de ejemplo).
-- `KEY_PREFIX`: prefijo de lo que se guarda en el celular (`oficina_` en el
-  molde, `stockbares_` en stock de bares).
-- `DEFAULT_CATS`: categorías de arranque (deben coincidir con
-  `DEFAULT_CONFIG` en `apps-script/Code.gs`).
-
-Además cambiar `<title>` y `apple-mobile-web-app-title` en el `<head>`.
-
-Si la nueva app no es de ingresos y gastos (por ejemplo horas, tareas,
-cobranzas), conservar la parte de datos (planilla + Apps Script + cola de
-pendientes + copia local + link de instalación) y cambiar los campos y las
-pantallas. Los campos que se agreguen tienen que ir igual en la app
-(`saveBtn`), en `movimientoToRow_`, `MOV_HEADERS` y `readMovimientos_` del
-Apps Script.
-
 ## Reglas firmes
 
 - **La dirección `/exec` del Apps Script nunca va en el repositorio** (ni en el
@@ -485,3 +466,5 @@ paso cuando llegue el momento.
 - Septiembre 2026: Noel pidió que la app de stock sea solo para cargar el
   conteo a una fecha (Bebidas/Comida, Top 10/Resto). Lo anterior pasó a
   `archivo/`. El bar es Archie.
+- Diciembre 2026: lo del estudio (impositiva, SAC, molde) se pasó al repo
+  privado `ignaberga/Proyectos-de-Oficina`; este quedó solo con los bares.

@@ -1,19 +1,17 @@
-# La Ofi 482 — apps de oficina
+# La Ofi 482 — app de stock de bares
 
-Apps simples para cargar datos desde el celular, con la misma idea que la app
-de gastos de La Emilia SAS. Cada app vive en su propia carpeta y tiene su
-propia dirección:
+App para cargar desde el celular el stock de los bares, con la misma idea que
+la app de gastos de La Emilia SAS:
 
 | Carpeta | App | Dirección |
 |---|---|---|
 | `stockbares/` | Stock de los bares (conteo a una fecha) | https://ignaberga.github.io/-LA-OFI-482/stockbares/ |
-| `molde/` | Molde de ingresos y gastos, base para apps nuevas | — |
 
-## Cómo funcionan
+## Cómo funciona
 
 - **Los datos viven en una planilla de Google**, compartida por todos los
   celulares. Cada celular guarda además una copia para abrir al instante.
-- **Funcionan sin señal:** lo que se carga queda guardado en el celular y se
+- **Funciona sin señal:** lo que se carga queda guardado en el celular y se
   manda solo a la planilla cuando vuelve la conexión. Mientras tanto, en Inicio
   aparece un cartel con lo que falta enviar.
 - La conexión con la planilla es la dirección de Apps Script (la que termina en
