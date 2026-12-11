@@ -317,6 +317,10 @@ quiere armar.
     columnas, pone las listas, pinta de amarillo lo que no tiene Proveedor
     1 y arma la hoja **"Faltan en el Maestro"** con los productos de los
     catálogos que no están.
+    Si un producto está en varios renglones con el mismo nombre (se
+    repetía para ponerle otro proveedor), **pregunta y los junta** en uno
+    con todos sus proveedores (`juntarRepetidosMaestro_`; avisa si
+    sobran más de 3).
   - **Repetidos en los catálogos** (pasó en Archi: "Coca Cola" 3 veces, se
     creía que para el Top 10 había que repetirlo; no hace falta, Completo
     incluye los Top 10): la app usa cada nombre una sola vez

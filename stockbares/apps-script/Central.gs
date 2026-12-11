@@ -644,9 +644,43 @@ function acomodarMaestro_(sh) {
 // tiene proveedor y arma la hoja "Faltan en el Maestro" con los productos
 // de los catalogos que no estan. Ya no agrega nada solo: el Maestro lo
 // manejan Ignacio y Noel (decision de diciembre 2026).
+// Productos con el mismo nombre en varios renglones (pasaba para poner otro
+// proveedor): se juntan en uno, con todos sus proveedores (hasta 3). Lo
+// vacio del primero se completa con lo de los otros. Pregunta antes.
+function juntarRepetidosMaestro_(sh, filas) {
+  const donde = {}, juntas = [], repetidos = [];
+  filas.forEach(function (r) {
+    const k = norm_(r[0]);
+    if (!(k in donde)) { donde[k] = juntas.length; juntas.push(r.slice()); return; }
+    const u = juntas[donde[k]];
+    if (repetidos.indexOf(u[0]) < 0) repetidos.push(u[0]);
+    for (let c = 1; c < 4; c++) if (!u[c] && r[c]) u[c] = r[c];
+    const provs = u.slice(4, 4 + MAESTRO_PROVS).filter(String);
+    r.slice(4).forEach(function (p) { if (p && !provs.some(function (x) { return norm_(x) === norm_(p); })) provs.push(p); });
+    for (let i = 0; i < MAESTRO_PROVS; i++) u[4 + i] = provs[i] || "";
+    if (provs.length > MAESTRO_PROVS) u.sobran = (u.sobran || []).concat(provs.slice(MAESTRO_PROVS));
+  });
+  if (!repetidos.length) return filas;
+  const ui = SpreadsheetApp.getUi();
+  const sobran = juntas.filter(function (u) { return u.sobran; });
+  const r = ui.alert("Productos repetidos en el Maestro",
+    repetidos.length + (repetidos.length === 1 ? " producto está" : " productos están") + " en más de un renglón:\n\n" +
+    repetidos.slice(0, 30).join("\n") + (repetidos.length > 30 ? "\n…y " + (repetidos.length - 30) + " más" : "") +
+    "\n\n¿Los junto en un solo renglón cada uno, con todos sus proveedores (Proveedor 1, 2 y 3)? Los renglones de más se borran." +
+    (sobran.length ? "\n\nOjo: " + sobran.map(function (u) { return u[0] + " (queda afuera: " + u.sobran.join(", ") + ")"; }).join("; ") +
+      ". Solo entran 3 proveedores." : ""),
+    ui.ButtonSet.YES_NO);
+  if (r !== ui.Button.YES) return filas;
+  const salida = juntas.map(function (u) { return u.slice(0, MAESTRO_HEADERS.length); });
+  const ultima = sh.getLastRow();
+  sh.getRange(2, 1, salida.length, MAESTRO_HEADERS.length).setValues(salida);
+  if (ultima > salida.length + 1) sh.getRange(salida.length + 2, 1, ultima - salida.length - 1, MAESTRO_HEADERS.length).clearContent();
+  return salida;
+}
+
 function armarMaestro() {
   const sh = central_().getSheetByName(SHEET_MAESTRO) || hojaCentral_(SHEET_MAESTRO, MAESTRO_HEADERS);
-  const filas = acomodarMaestro_(sh);
+  const filas = juntarRepetidosMaestro_(sh, acomodarMaestro_(sh));
   const enMaestro = {};
   filas.forEach(function (r) { enMaestro[norm_(r[0])] = true; });
   const faltan = [], vistos = {};
