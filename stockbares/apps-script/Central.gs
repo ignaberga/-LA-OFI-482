@@ -1538,11 +1538,13 @@ function listasResumen_(sh, bares, proveedores) {
   const c = central_();
   let hl = c.getSheetByName(SHEET_LISTAS);
   if (!hl) { hl = c.insertSheet(SHEET_LISTAS); try { hl.hideSheet(); } catch (e) {} }
-  const n = Math.max(bares.length, proveedores.length, 1);
+  // "Todos" primero en las dos listas (elegirlo = ver todos).
+  const lb = [TODOS_LOS_BARES].concat(bares), lp = [TODOS_LOS_BARES].concat(proveedores);
+  const n = Math.max(lb.length, lp.length);
   lugar_(hl, n + 1, 2);
   hl.getRange(1, 1, Math.max(hl.getMaxRows(), 1), 2).clearContent();
   const out = [["Bares", "Proveedores"]];
-  for (let i = 0; i < n; i++) out.push([bares[i] || "", proveedores[i] || ""]);
+  for (let i = 0; i < n; i++) out.push([lb[i] || "", lp[i] || ""]);
   hl.getRange(1, 1, out.length, 2).setValues(out);
   const poner = function (fila, col, cuantos) {
     const celda = sh.getRange(fila, 2);
@@ -1572,13 +1574,18 @@ function elegidos_(valor, conocidos) {
       if (k[norm_(junto)]) { nombre = junto; j = m; }
     }
     i = j;
-    if (norm_(nombre) !== norm_(TODOS_LOS_BARES)) out.push(nombre);
+    // Si eligio "Todos" (aunque haya otros al lado), son todos.
+    if (norm_(nombre) === norm_(TODOS_LOS_BARES)) return [];
+    out.push(nombre);
   }
   return out;
 }
 const TODOS_LOS_BARES = "Todos";
 function resumirPedidos_() {
   const sh = hojaResumenPedidos_();
+  // Un filtro de Google en esta hoja esconde renglones (hasta los titulos) y
+  // se desarma cada vez que se rearma la tabla: se saca (se filtra con B3 y B4).
+  try { const fil = sh.getFilter(); if (fil) fil.remove(); } catch (e) {}
   const ped = central_().getSheetByName(SHEET_PEDIDOS);
   const arriba = sh.getRange(1, 2, 4, 1).getValues();
   const desde = fechaMs_(arriba[0][0]), hasta = fechaMs_(arriba[1][0]);

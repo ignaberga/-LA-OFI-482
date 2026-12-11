@@ -225,9 +225,12 @@ quiere armar.
   **Bar** y en B4 **Proveedor** (diciembre 2026, porque el filtro de
   Google se desarma al rearmar la tabla): listas desde la hoja oculta
   **"Listas (no tocar)"** (`listasResumen_`, se actualiza sola); se puede
-  elegir uno o varios en la misma casilla (vacío = todos; `elegidos_`
-  separa "A, B"). La opción "Permitir varias selecciones" la activa
-  Ignacio a mano una vez (Google no deja desde el código), por eso la
+  elegir uno o varios en la misma casilla (vacío o "Todos", que es la
+  primera opción de cada lista, = todos; `elegidos_` separa "A, B"). Si
+  quedó un filtro de Google en la hoja, se saca solo (escondía los
+  títulos). La opción "Permitir varias selecciones" la activa
+  Ignacio a mano una vez (Google no deja desde el código; requiere
+  "Rechazar los datos introducidos" y estilo "Chip"), por eso la
   validación de B3/B4 se pone una sola vez y no se vuelve a tocar. Nota
   en el renglón 5, tabla desde el 6 (`RESPED_FILA`).
 - **Código de Cuccina en Conteos y Pedidos (pedido de Noel, 11/2026):**
