@@ -233,6 +233,11 @@ quiere armar.
   "Rechazar los datos introducidos" y estilo "Chip"), por eso la
   validación de B3/B4 se pone una sola vez y no se vuelve a tocar. Nota
   en el renglón 5, tabla desde el 6 (`RESPED_FILA`).
+  Menú **"Armar mensaje de pedido"** (`armarMensajePedido`, diciembre
+  2026): con lo que muestra el Resumen (sus filtros) arma **un mensaje
+  por proveedor, separado por bar** ("Para Capitán:\n- 6 botellas …"),
+  solo la lista (sin saludo, pedido de Ignacio), en una ventana con un
+  botón **"Copiar"** por mensaje. Sin WhatsApp.
 - **Código de Cuccina en Conteos y Pedidos (pedido de Noel, 11/2026):**
   "el código es el conciliador, como un plan de cuentas"; Noel va a bajar
   Conteos e importarlo en Cuccina (el formato de importación todavía no

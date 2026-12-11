@@ -968,6 +968,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu("Stock bares")
     .addItem("Armar links de instalación", "armarLinks")
     .addItem("Revisar Maestro (listas y faltantes)", "armarMaestro")
+    .addItem("Armar mensaje de pedido", "armarMensajePedido")
     .addItem("Cambiar la dirección del código", "cambiarDireccion")
     .addToUi();
 }
@@ -1644,6 +1645,71 @@ function resumirPedidos_() {
   rango.setFontWeights(negrita);
   rango.setBackgrounds(fondo);
   sh.setFrozenRows(RESPED_FILA);
+}
+
+// ------------------------------------------------------------
+// Menu "Armar mensaje de pedido" (diciembre 2026): con lo que muestra el
+// Resumen de pedidos (fechas, bares y proveedores elegidos arriba) arma un
+// mensaje por proveedor, separado por bar, solo con la lista de productos
+// (sin saludo), y una ventana con un boton "Copiar" en cada uno.
+// ------------------------------------------------------------
+function mensajesDePedido_() {
+  resumirPedidos_();
+  const sh = central_().getSheetByName(SHEET_RESUMEN_PED);
+  const ultima = sh.getLastRow();
+  if (ultima <= RESPED_FILA) return [];
+  const data = sh.getRange(RESPED_FILA, 1, ultima - RESPED_FILA + 1, sh.getLastColumn()).getValues();
+  const head = data[0].map(function (v) { return String(v || "").trim(); });
+  const fin = head.lastIndexOf("Total");
+  if (fin < 4) return [];
+  const bares = head.slice(3, fin);
+  const cant = function (q) { return String(Math.round(Number(q) * 100) / 100).replace(".", ","); };
+  const porProv = {}, orden = [];
+  data.slice(1).forEach(function (r) {
+    const prov = String(r[0] || "").trim(), prod = String(r[1] || "").trim();
+    if (!prov || !prod) return;
+    if (!porProv[prov]) { porProv[prov] = {}; orden.push(prov); }
+    bares.forEach(function (b, i) {
+      const q = r[3 + i];
+      if (q === "" || q === null || !(Number(q) > 0)) return;
+      const unidad = String(r[2] || "").trim().toLowerCase();
+      (porProv[prov][b] = porProv[prov][b] || []).push("- " + cant(q) + (unidad ? " " + unidad : "") + " " + prod);
+    });
+  });
+  return orden.map(function (prov) {
+    const partes = bares.filter(function (b) { return porProv[prov][b]; }).map(function (b) {
+      return "Para " + b + ":\n" + porProv[prov][b].join("\n");
+    });
+    return { proveedor: prov, texto: partes.join("\n\n") };
+  }).filter(function (m) { return m.texto; });
+}
+
+function armarMensajePedido() {
+  const msjs = mensajesDePedido_();
+  const ui = SpreadsheetApp.getUi();
+  if (!msjs.length) { ui.alert("No hay pedidos con lo que está elegido en el Resumen de pedidos (fechas, bares y proveedores)."); return; }
+  const esc = function (t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
+  const bloques = msjs.map(function (m, i) {
+    const filas = Math.min(Math.max(m.texto.split("\n").length, 3), 14);
+    return '<div class="b"><div class="t"><span>' + esc(m.proveedor) + (m.proveedor === "Sin proveedor" ? ' <small>(completalo en el Maestro)</small>' : "") +
+      '</span><button onclick="copiar(' + i + ', this)">Copiar</button></div>' +
+      '<textarea id="m' + i + '" rows="' + filas + '" readonly>' + esc(m.texto) + '</textarea></div>';
+  }).join("");
+  const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_top"><style>' +
+    'body{font-family:Arial,sans-serif;font-size:14px;color:#2B2024;margin:0;padding:4px 2px}' +
+    '.b{border:1px solid #E0D8CF;border-radius:8px;padding:8px 10px;margin-bottom:10px}' +
+    '.t{display:flex;justify-content:space-between;align-items:center;font-weight:bold;margin-bottom:6px;gap:8px}' +
+    '.t small{font-weight:normal;color:#A33A2A}' +
+    'button{padding:7px 16px;font-size:14px;font-weight:bold;background:#7A2E3E;color:#fff;border:0;border-radius:6px;cursor:pointer;white-space:nowrap}' +
+    'button.ok{background:#2F6B45}' +
+    'textarea{width:100%;box-sizing:border-box;font-family:inherit;font-size:13px;border:1px solid #E0D8CF;border-radius:6px;padding:6px;resize:vertical}' +
+    '</style></head><body>' + bloques +
+    '<script>function copiar(i,b){var t=document.getElementById("m"+i);t.focus();t.select();var ok=false;' +
+    'try{ok=document.execCommand("copy");}catch(e){}' +
+    'if(!ok&&navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true;}' +
+    'b.textContent=ok?"Copiado ✓":"Seleccionado: Ctrl+C";b.className=ok?"ok":"";' +
+    'setTimeout(function(){b.textContent="Copiar";b.className="";},2500);}</script></body></html>';
+  ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(560), "Mensajes de pedido (" + msjs.length + ")");
 }
 
 function filaPedidoCentral_(p, bar) {
