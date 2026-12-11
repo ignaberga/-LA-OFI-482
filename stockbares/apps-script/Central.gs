@@ -1550,7 +1550,9 @@ function listasResumen_(sh, bares, proveedores) {
     const tipo = dv && dv.getCriteriaType ? dv.getCriteriaType() : null;
     if (tipo === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) return;
     celda.setDataValidation(SpreadsheetApp.newDataValidation()
-      .requireValueInRange(hl.getRange(2, col, 500, 1), true).setAllowInvalid(true).build());
+      // "Rechazar la entrada": si no, Google no deja tildar "Permitir varias
+      // selecciones".
+      .requireValueInRange(hl.getRange(2, col, 500, 1), true).setAllowInvalid(false).build());
   };
   poner(3, 1);
   poner(4, 2);
