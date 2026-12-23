@@ -329,6 +329,22 @@ quiere armar.
     repetía para ponerle otro proveedor), **pregunta y los junta** en uno
     con todos sus proveedores (`juntarRepetidosMaestro_`; avisa si
     sobran más de 3).
+  - **Columna "Bares" del Maestro** (diciembre 2026, por los vinos de
+    Hugo): vacía = lo ven todos los bares en los pedidos; con uno o varios
+    nombres ("Hugo, Archi"), solo esos (`barEnLista_`). Al juntar
+    repetidos se unen los bares (si uno estaba vacío queda vacío).
+  - **Menú "Agregar productos desde Excel de Cuccina"**
+    (`importarProductosVentana`, pedido de Noel: Hugo compra vinos nuevos
+    seguido): se elige el bar y su "Detalle de Compras"; la ventana
+    muestra lo que **no está** en el Maestro por grupo (Vinos, Otras
+    bebidas, Cocina, Limpieza, Descartables; fletes, gastos fijos, etc.
+    no) con casillas por producto; **Vinos viene tildado** y lo demás se
+    tilda si se quiere. Vinos → Barra / Vinos / Botellas; lo demás → su
+    categoría / Otros. Proveedores: la Razón Social (hasta 3, el que más
+    se compró primero); Bares = el bar elegido. Lo que ya está en el
+    Maestro **no se toca** (decisión de Ignacio). Vino = familia BARRA y
+    cepa en el nombre o distribuidora de vinos, salvo vermuts, gin, ron,
+    aperitivos… (`NO_ES_VINO_`). Hugo sigue sin contar vinos en el stock.
   - **Repetidos en los catálogos** (pasó en Archi: "Coca Cola" 3 veces, se
     creía que para el Top 10 había que repetirlo; no hace falta, Completo
     incluye los Top 10): la app usa cada nombre una sola vez

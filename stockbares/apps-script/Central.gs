@@ -535,8 +535,11 @@ function leerPrecios_() {
 const SHEET_MAESTRO = "Maestro";
 // Hasta 3 proveedores por producto (diciembre 2026): el 1 es el que se pone
 // solo en los pedidos; si hay mas, se elige de una lista.
-const MAESTRO_HEADERS = ["Producto", "Categoría", "Familia", "Unidad", "Proveedor 1", "Proveedor 2", "Proveedor 3"];
+// "Bares" (diciembre 2026): vacio = lo ven todos los bares en los pedidos;
+// si dice uno o varios ("Hugo" o "Hugo, Archi"), solo esos.
+const MAESTRO_HEADERS = ["Producto", "Categoría", "Familia", "Unidad", "Proveedor 1", "Proveedor 2", "Proveedor 3", "Bares"];
 const MAESTRO_PROVS = 3;
+const COL_BARES_MAESTRO = 4 + MAESTRO_PROVS; // indice (0 = Producto)
 const FAMILIA_OTROS = "Otros";
 const SHEET_FALTAN = "Faltan en el Maestro";
 
@@ -548,7 +551,7 @@ function colsMaestro_(titulos) {
   const c = function (n) { return t.indexOf(n); };
   const provs = [];
   t.forEach(function (x, i) { if (/^proveedor( \d+)?$/.test(x)) provs.push(i); });
-  return { producto: c("producto"), categoria: c("categoria"), familia: c("familia"), unidad: c("unidad"), provs: provs };
+  return { producto: c("producto"), categoria: c("categoria"), familia: c("familia"), unidad: c("unidad"), provs: provs, bares: c("bares") };
 }
 function filasMaestro_(data) {
   if (!data.length) return [];
@@ -558,7 +561,8 @@ function filasMaestro_(data) {
   return data.slice(1).map(function (r) {
     const provs = [];
     C.provs.forEach(function (i) { const p = v(r, i); if (p && provs.indexOf(p) < 0) provs.push(p); });
-    return { producto: v(r, C.producto), categoria: v(r, C.categoria), familia: v(r, C.familia), unidad: v(r, C.unidad), proveedores: provs };
+    return { producto: v(r, C.producto), categoria: v(r, C.categoria), familia: v(r, C.familia), unidad: v(r, C.unidad), proveedores: provs,
+      bares: v(r, C.bares) };
   }).filter(function (x) { return x.producto; });
 }
 
@@ -567,7 +571,7 @@ function filasMaestro_(data) {
 let MAESTRO_ = null;
 function leerMaestro_() {
   if (MAESTRO_) return MAESTRO_;
-  const k = "ms2|" + versionPrecios_();
+  const k = "ms3|" + versionPrecios_();
   const c = cacheGet_(k);
   if (c && Array.isArray(c.filas)) return (MAESTRO_ = c);
   const sh = central_().getSheetByName(SHEET_MAESTRO);
@@ -591,13 +595,20 @@ function proveedoresMaestro_(m, nombre) { return m.porNombre[norm_(nombre)] || [
 // mismos para todos los bares (el Catalogo de cada bar queda para el
 // stock). El codigo de Cuccina sale del Catalogo de ese bar si el nombre
 // coincide.
-function productosParaPedidos_(catalogo) {
+// Los que en "Bares" nombran otros bares no aparecen.
+function barEnLista_(lista, barNombre) {
+  const l = String(lista || "").split(/[,;\/]| y /).map(function (x) { return x.trim(); }).filter(String);
+  if (!l.length || l.some(function (x) { return /^todos$/i.test(norm_(x)); })) return true;
+  if (!barNombre) return true;
+  return l.some(function (x) { return mismoBar_(x, barNombre); });
+}
+function productosParaPedidos_(catalogo, barNombre) {
   const cod = {};
   catalogo.forEach(function (p) { if (p.codigo) cod[norm_(p.nombre)] = p.codigo; });
   const vistos = {};
   return leerMaestro_().filas.filter(function (x) {
     const n = norm_(x.producto);
-    if (vistos[n]) return false;
+    if (vistos[n] || !barEnLista_(x.bares, barNombre)) return false;
     return (vistos[n] = true);
   }).map(function (x) {
     return { nombre: x.producto, categoria: catMaestro_(x.categoria), familia: x.familia || FAMILIA_OTROS, unidad: x.unidad,
@@ -607,12 +618,12 @@ function productosParaPedidos_(catalogo) {
 
 // Para la app de antes (mientras se actualiza): lo del Maestro que no esta
 // en el catalogo del bar.
-function otrosParaPedidos_(catalogo, extrasCompras) {
+function otrosParaPedidos_(catalogo, extrasCompras, barNombre) {
   const m = leerMaestro_();
   if (!m.filas.length) return extrasCompras;
   const en = {};
   catalogo.forEach(function (p) { en[norm_(p.nombre)] = true; });
-  return productosParaPedidos_(catalogo).filter(function (x) { return !en[norm_(x.nombre)]; });
+  return productosParaPedidos_(catalogo, barNombre).filter(function (x) { return !en[norm_(x.nombre)]; });
 }
 
 // Pasa una hoja Maestro de una version anterior a las columnas de ahora sin
@@ -625,10 +636,20 @@ function acomodarMaestro_(sh) {
     for (let i = 0; i < MAESTRO_PROVS; i++) r.push(x.proveedores[i] || "");
     // Si una hoja vieja tenia mas proveedores, los de mas se pierden: no
     // pasa, porque antes habia uno solo.
+    r.push(x.bares);
     return r;
   });
   const igual = MAESTRO_HEADERS.every(function (h, i) { return norm_(data[0][i]) === norm_(h); });
-  if (!igual) {
+  // Si solo faltan columnas al final (la hoja de Proveedor 1, 2 y 3 sin
+  // "Bares"), se agregan los titulos y no se toca nada mas (asi quedan las
+  // listas y colores que ya tenia).
+  let prefijo = 0;
+  while (prefijo < MAESTRO_HEADERS.length && norm_(data[0][prefijo]) === norm_(MAESTRO_HEADERS[prefijo])) prefijo++;
+  const resto = data[0].slice(prefijo).every(function (v) { return !String(v || "").trim(); });
+  if (!igual && prefijo >= 5 && resto) {
+    lugar_(sh, Math.max(sh.getLastRow(), 1), MAESTRO_HEADERS.length);
+    sh.getRange(1, prefijo + 1, 1, MAESTRO_HEADERS.length - prefijo).setValues([MAESTRO_HEADERS.slice(prefijo)]).setFontWeight("bold");
+  } else if (!igual) {
     sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).clearDataValidations();
     sh.clearContents();
     lugar_(sh, filas.length + 1, MAESTRO_HEADERS.length);
@@ -655,8 +676,16 @@ function juntarRepetidosMaestro_(sh, filas) {
     const u = juntas[donde[k]];
     if (repetidos.indexOf(u[0]) < 0) repetidos.push(u[0]);
     for (let c = 1; c < 4; c++) if (!u[c] && r[c]) u[c] = r[c];
+    // Bares: si uno de los dos es para todos (vacio), queda para todos.
+    const bu = String(u[COL_BARES_MAESTRO] || "").trim(), br = String(r[COL_BARES_MAESTRO] || "").trim();
+    if (!bu || !br) u[COL_BARES_MAESTRO] = "";
+    else {
+      const l = bu.split(/\s*,\s*/);
+      br.split(/\s*,\s*/).forEach(function (b) { if (b && !l.some(function (x) { return mismoBar_(x, b); })) l.push(b); });
+      u[COL_BARES_MAESTRO] = l.join(", ");
+    }
     const provs = u.slice(4, 4 + MAESTRO_PROVS).filter(String);
-    r.slice(4).forEach(function (p) { if (p && !provs.some(function (x) { return norm_(x) === norm_(p); })) provs.push(p); });
+    r.slice(4, 4 + MAESTRO_PROVS).forEach(function (p) { if (p && !provs.some(function (x) { return norm_(x) === norm_(p); })) provs.push(p); });
     for (let i = 0; i < MAESTRO_PROVS; i++) u[4 + i] = provs[i] || "";
     if (provs.length > MAESTRO_PROVS) u.sobran = (u.sobran || []).concat(provs.slice(MAESTRO_PROVS));
   });
@@ -968,6 +997,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu("Stock bares")
     .addItem("Armar links de instalación", "armarLinks")
     .addItem("Revisar Maestro (listas y faltantes)", "armarMaestro")
+    .addItem("Agregar productos desde Excel de Cuccina", "importarProductosVentana")
     .addItem("Armar mensaje de pedido", "armarMensajePedido")
     .addItem("Cambiar la dirección del código", "cambiarDireccion")
     .addToUi();
@@ -2030,8 +2060,8 @@ function doGet_(e) {
       compras_nuevas: admin ? pr.nuevos : [],
       // Para los pedidos: los productos del Maestro (la app nueva pide
       // mae=1; la de antes usa compras_pedido y precios).
-      maestro: productosParaPedidos_(catalogo),
-      compras_pedido: p.mae ? [] : otrosParaPedidos_(catalogo, pr.extras),
+      maestro: productosParaPedidos_(catalogo, bar.nombre),
+      compras_pedido: p.mae ? [] : otrosParaPedidos_(catalogo, pr.extras, bar.nombre),
       planilla: admin ? "https://docs.google.com/spreadsheets/d/" + bar.id + "/edit" : ""
     });
   }
@@ -2254,3 +2284,160 @@ function doPost(e) {
     lock.releaseLock();
   }
 }
+
+// ------------------------------------------------------------
+// Menu "Agregar productos desde Excel de Cuccina" (diciembre 2026, pedido
+// de Noel para los vinos de Hugo): se elige el bar y su "Detalle de
+// Compras"; la ventana muestra lo nuevo agrupado (Vinos, Otras bebidas,
+// Cocina, Limpieza, Descartables) y se elige que agregar (Vinos viene
+// marcado). Lo nuevo va al Maestro con Bares = ese bar (solo ese bar lo ve
+// en los pedidos) y sus proveedores (hasta 3, el que mas se le compro
+// primero). Lo que ya esta en el Maestro no se toca (decision de Ignacio:
+// si ya estaba para todos, sigue para todos).
+// ------------------------------------------------------------
+// Lo que venden tambien las distribuidoras de vino o dice "blanco" y no es
+// vino (vermuts, gin, ron blanco, aperitivos…).
+const NO_ES_VINO_ = /vermu|vermou|\bgin\b|\bron\b|whisk|fernet|aperitivo|aperol|campari|licor|tequila|vodka|bitter|cerveza|\bagua\b|soda|tonica|coca|sprite|fanta|hielo|jugo/;
+const GRUPOS_IMPORT_ = ["Vinos", "Otras bebidas", "Cocina", "Limpieza", "Descartables"];
+function productosDelReporte_(filas) {
+  const datos = prepararReporte_(filas);
+  const c = columnasCompras_(datos[0]);
+  const porNombre = {}, lista = [];
+  let prov = "";
+  datos.slice(1).forEach(function (r) {
+    if (columnasCompras_(r)) return; // titulos repetidos
+    const val = function (j) { return j >= 0 && r[j] !== undefined && r[j] !== null ? r[j] : ""; };
+    if (c.prov >= 0 && String(val(c.prov)).trim()) prov = String(val(c.prov)).trim();
+    const nombre = String(val(c.nom)).trim();
+    if (!nombre || /^total/i.test(nombre) || NO_ES_PRODUCTO_.test(norm_(nombre))) return;
+    if (c.tipo >= 0 && /^n\.? ?c\b|credito/i.test(norm_(val(c.tipo)))) return;
+    const fam = norm_(val(c.familia)), medida = c.medida >= 0 ? String(val(c.medida)).trim() : "";
+    const p = prov.replace(/\s*\(\d+\)\s*$/, "");
+    let grupo = "";
+    if (c.familia < 0 || /barra/.test(fam)) {
+      const porUnidad = !medida || /^unid/.test(norm_(medida));
+      const n = norm_(nombre);
+      grupo = porUnidad && !NO_ES_VINO_.test(n) && (CEPAS_.test(n) || /\bsauv\b|riesling|petit verdot/.test(n) || PROV_VINO_.test(norm_(p))) ? "Vinos" : "Otras bebidas";
+    } else if (/cocina/.test(fam)) grupo = "Cocina";
+    else if (/limpieza/.test(fam)) grupo = "Limpieza";
+    else if (/descartable/.test(fam)) grupo = "Descartables";
+    if (!grupo) return; // gastos fijos, logistica, marketing, etc.: no son productos para pedir
+    const k = norm_(nombre);
+    let x = porNombre[k];
+    if (!x) { x = porNombre[k] = { nombre: nombre, grupo: grupo, medida: medida, provs: {} }; lista.push(x); }
+    if (p) x.provs[p] = (x.provs[p] || 0) + 1;
+  });
+  return lista.map(function (x) {
+    const provs = Object.keys(x.provs).sort(function (a, b) { return x.provs[b] - x.provs[a]; });
+    const cat = x.grupo === "Vinos" || x.grupo === "Otras bebidas" ? "Barra" : x.grupo;
+    const um = unidadDeMedida_(x.medida);
+    const unidad = x.grupo === "Vinos" ? "Botellas" : um && um !== x.medida ? um : /\bkg\b|x ?kg|kilo/i.test(x.nombre) ? "Kilos" : "Unidades";
+    return { nombre: x.nombre, grupo: x.grupo, categoria: cat, familia: x.grupo === "Vinos" ? "Vinos" : FAMILIA_OTROS, unidad: unidad, proveedores: provs };
+  });
+}
+
+// Lo que trae el Excel y no esta en el Maestro, por grupo (para la ventana).
+function analizarImportacion(bar, filas) {
+  const prods = productosDelReporte_(filas);
+  const sh = central_().getSheetByName(SHEET_MAESTRO);
+  const en = {};
+  filasMaestro_(sh ? sh.getDataRange().getValues() : []).forEach(function (x) { en[norm_(x.producto)] = true; });
+  return GRUPOS_IMPORT_.map(function (g) {
+    const delGrupo = prods.filter(function (p) { return p.grupo === g; });
+    return { grupo: g, nuevos: delGrupo.filter(function (p) { return !en[norm_(p.nombre)]; }).map(function (p) { return p.nombre; }),
+      yaEstan: delGrupo.filter(function (p) { return en[norm_(p.nombre)]; }).length };
+  }).filter(function (x) { return x.nuevos.length || x.yaEstan; });
+}
+
+// "elegidos": los nombres tildados en la ventana.
+function importarAlMaestro(bar, filas, elegidos) {
+  const ok = {};
+  (elegidos || []).forEach(function (n) { ok[norm_(n)] = true; });
+  const prods = productosDelReporte_(filas).filter(function (p) { return ok[norm_(p.nombre)]; });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw new Error("La planilla está ocupada; probá de nuevo en un rato.");
+  try {
+    const sh = central_().getSheetByName(SHEET_MAESTRO) || hojaCentral_(SHEET_MAESTRO, MAESTRO_HEADERS);
+    acomodarMaestro_(sh);
+    const data = sh.getDataRange().getValues();
+    const donde = {};
+    for (let i = 1; i < data.length; i++) { const k = norm_(data[i][0]); if (k && !(k in donde)) donde[k] = i; }
+    const nuevas = [];
+    prods.forEach(function (p) {
+      const k = norm_(p.nombre);
+      if (k in donde) return; // ya esta: no se toca
+      donde[k] = -1;
+      const r = [p.nombre, p.categoria, p.familia, p.unidad];
+      for (let j = 0; j < MAESTRO_PROVS; j++) r.push(p.proveedores[j] || "");
+      r.push(bar);
+      nuevas.push(r);
+    });
+    if (nuevas.length) {
+      const desde = sh.getLastRow() + 1;
+      lugar_(sh, desde + nuevas.length - 1, MAESTRO_HEADERS.length);
+      sh.getRange(desde, 1, nuevas.length, MAESTRO_HEADERS.length).setValues(nuevas);
+    }
+    MAESTRO_ = null;
+    nuevaVersionPrecios_();
+    return { agregados: nuevas.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function importarProductosVentana() {
+  const bares = leerBares_().map(function (b) { return b.nombre; });
+  const html = HtmlService.createHtmlOutput(VENTANA_IMPORTAR.replace("__BARES__", JSON.stringify(bares)))
+    .setWidth(500).setHeight(600);
+  SpreadsheetApp.getUi().showModalDialog(html, "Agregar productos desde Excel de Cuccina");
+}
+
+const VENTANA_IMPORTAR = '<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_top">' +
+  '<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>' +
+  '<style>body{font-family:Arial,sans-serif;font-size:14px;color:#2B2024}label{display:block;font-weight:bold;margin:12px 0 4px}' +
+  'select,input[type=file]{width:100%;padding:6px;font-size:14px}#msg{margin-top:12px;line-height:1.4}' +
+  'button{margin-top:14px;padding:10px 18px;font-size:15px;font-weight:bold;background:#7A2E3E;color:#fff;border:0;border-radius:8px;cursor:pointer}' +
+  'button:disabled{opacity:.5}.err{color:#A33A2A}.ok{color:#2F6B45}.g{border:1px solid #E0D8CF;border-radius:8px;padding:8px 10px;margin-top:8px}' +
+  '.g label{display:inline;font-weight:bold;margin:0}.g small{color:#6E6166}details{margin-top:4px;font-size:12px;color:#6E6166}' +
+  '.ayuda{font-size:12px;color:#6E6166;margin-top:4px}</style></head><body>' +
+  '<label>¿De qué bar son las compras?</label><select id="bar"></select>' +
+  '<label>Detalle de Compras de Cuccina (Excel)</label><input type="file" id="archivo" accept=".xlsx,.xls,.csv">' +
+  '<select id="hoja" style="display:none;margin-top:6px"></select>' +
+  '<div class="ayuda">Lo que agregues va al Maestro solo para ese bar (columna Bares). Lo que ya está en el Maestro no se toca.</div>' +
+  '<div id="grupos"></div><button id="agregar" style="display:none">Agregar al Maestro</button><div id="msg"></div>' +
+  '<script>' +
+  'var BARES=__BARES__;var libro=null,filas=null;var s=document.getElementById("bar");' +
+  'BARES.forEach(function(x){var o=document.createElement("option");o.value=o.textContent=x;s.appendChild(o);});' +
+  'var hugo=BARES.filter(function(x){return /hugo/i.test(x);})[0];if(hugo)s.value=hugo;' +
+  'function msg(t,c){var m=document.getElementById("msg");m.className=c||"";m.textContent=t;}' +
+  'function esc(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;");}' +
+  'function fecha(v){function p(n){return(n<10?"0":"")+n;}return v.getFullYear()+"-"+p(v.getMonth()+1)+"-"+p(v.getDate());}' +
+  'function leerHoja(){var h=libro.Sheets[document.getElementById("hoja").value];' +
+  'filas=XLSX.utils.sheet_to_json(h,{header:1,raw:true,defval:""}).map(function(r){return r.map(function(v){return v instanceof Date?fecha(v):v;});})' +
+  '.filter(function(r){return r.some(function(v){return v!=="";});});analizar();}' +
+  'function analizar(){document.getElementById("grupos").innerHTML="";document.getElementById("agregar").style.display="none";msg("Mirando qué trae…");' +
+  'google.script.run.withSuccessHandler(function(gs){var hay=false;var html=gs.map(function(g,i){if(g.nuevos.length)hay=true;var marc=g.grupo==="Vinos";' +
+  'return \'<div class="g"><input type="checkbox" class="todo" data-g="\'+i+\'" id="c\'+i+\'"\'+(marc&&g.nuevos.length?" checked":"")+(g.nuevos.length?"":" disabled")+\'> \'+' +
+  '\'<label for="c\'+i+\'">\'+esc(g.grupo)+\'</label> <small>\'+g.nuevos.length+\' nuevos\'+(g.yaEstan?\', \'+g.yaEstan+\' ya están\':"")+\'</small>\'+' +
+  '(g.nuevos.length?\'<details><summary>Ver cuáles (podés destildar alguno)</summary>\'+g.nuevos.map(function(n){return \'<div><label style="font-weight:normal"><input type="checkbox" class="it g\'+i+\'" value="\'+esc(n).replace(/"/g,"&quot;")+\'"\'+(marc?" checked":"")+\'> \'+esc(n)+\'</label></div>\';}).join("")+\'</details>\':"")+\'</div>\';}).join("");' +
+  'document.getElementById("grupos").innerHTML=html||"";document.getElementById("agregar").style.display=hay?"inline-block":"none";' +
+  '[].forEach.call(document.querySelectorAll(".todo"),function(t){t.addEventListener("change",function(){[].forEach.call(document.querySelectorAll(".it.g"+t.getAttribute("data-g")),function(x){x.checked=t.checked;});});});' +
+  'msg(hay?"Tildá lo que querés agregar (Vinos ya viene tildado).":(gs.length?"No hay productos nuevos: todo lo de este Excel ya está en el Maestro.":"No encontré productos en ese Excel."),hay?"":"ok");})' +
+  '.withFailureHandler(function(e){msg("No pude leerlo: "+e.message,"err");}).analizarImportacion(s.value,filas);}' +
+  'document.getElementById("archivo").addEventListener("change",function(e){var f=e.target.files[0];if(!f)return;' +
+  'if(typeof XLSX==="undefined"){msg("No se pudo cargar el lector de Excel. Revisá la conexión y volvé a abrir esta ventana.","err");return;}' +
+  'msg("Leyendo el Excel…");var r=new FileReader();r.onload=function(){try{libro=XLSX.read(new Uint8Array(r.result),{type:"array",cellDates:true});}' +
+  'catch(err){msg("No pude leer ese archivo: "+err.message,"err");return;}var h=document.getElementById("hoja");h.innerHTML="";' +
+  'libro.SheetNames.forEach(function(x){var o=document.createElement("option");o.value=o.textContent=x;h.appendChild(o);});' +
+  'var dep=libro.SheetNames.filter(function(x){return /depurad|^compras|detalle/i.test(x);})[0];if(dep)h.value=dep;' +
+  'h.style.display=libro.SheetNames.length>1?"block":"none";leerHoja();};r.readAsArrayBuffer(f);});' +
+  'document.getElementById("hoja").addEventListener("change",leerHoja);s.addEventListener("change",function(){if(filas)analizar();});' +
+  'document.getElementById("agregar").addEventListener("click",function(){' +
+  'var gs=[].slice.call(document.querySelectorAll("#grupos input.it:checked")).map(function(x){return x.value;});' +
+  'if(!gs.length){msg("No hay nada tildado.","err");return;}var b=this;b.disabled=true;msg("Agregando…");' +
+  'google.script.run.withSuccessHandler(function(res){b.disabled=false;' +
+  'msg("Listo: "+res.agregados+" productos nuevos en el Maestro para "+s.value+". La app ya los toma.","ok");analizarDespues();})' +
+  '.withFailureHandler(function(e){b.disabled=false;msg("No se agregó: "+e.message,"err");}).importarAlMaestro(s.value,filas,gs);});' +
+  'function analizarDespues(){var m=document.getElementById("msg").textContent;analizar();setTimeout(function(){msg(m,"ok");},1500);}' +
+  '</script></body></html>';
+
